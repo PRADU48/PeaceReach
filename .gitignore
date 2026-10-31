@@ -1,0 +1,89 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js
+.next/
+out/
+build/
+
+# Production
+dist/
+
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.production.example
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.env*.local
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# OS / System files
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+Icon?
+
+# Vercel
+.vercel/
+.vercel
+
+# Supabase
+supabase/.temp/
+supabase/.branches/
+supabase/.storage/
+supabase/.docker-data/
+supabase/debug/
+
+# Testing / QA / Local Artifacts
+coverage/
+test-results/
+playwright-report/
+.nyc_output
+tests/vrt/
+*.lcov
+cookies.txt
+cookie.txt
+cookies-dev.txt
+
+# Scripts / Local Tools (specific to this repo)
+scripts/check_supabase.mjs
+scripts/full_api_test.sh
+.pacereach-local-store.json
+
+# Cache and Build Artifacts
+.cache/
+.eslintcache
+tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace
+
+# Local DB / State
+*.db
+*.sqlite
+*.sqlite3
+
+# Misc
+.node_repl_history

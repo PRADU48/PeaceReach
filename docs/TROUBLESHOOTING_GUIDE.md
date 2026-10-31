@@ -1,0 +1,147 @@
+# PaceReach - Operational Troubleshooting Guide
+
+This guide provides systematic diagnostic procedures and immediate remediation steps for common operational issues encountered during local development, staging, or production deployment.
+
+---
+
+## 1. Database Connection & Transaction Pool Issues
+
+### Symptom: `EMAXCONNSESSION` or Connection Timeouts
+- **Root Cause**: Serverless function concurrency spikes can exhaust PostgreSQL max connections if connecting directly to PostgreSQL port 5432 rather than a transaction pooler.
+- **Diagnostics**:
+  - Run database probe script: `npm run check:db` or `npm run test:db`.
+  - Check `/api/db/health` endpoint.
+- **Resolution**:
+  1. Ensure `DATABASE_URL` uses the **Supabase Transaction Pooler** (port `6543`, mode `transaction`), not direct session port `5432`.
+  2. Verify that `lib/db.ts` caps serverless pool size at `max: 2` (or `max: 10` for non-serverless worker processes).
+  3. Ensure all transactional code uses `dbClient.$transaction(async (tx) => { ... })` so connections automatically release upon completion or error.
+
+### Symptom: `unique constraint violation: 23505` during Webhook Ingestion
+- **Root Cause**: Razorpay re-transmitting webhook deliveries concurrently.
+- **Resolution**: Expected normal idempotent behavior. PaceReach wraps event deduplication in advisory locks and returns `200 OK` without re-processing duplicate events.
+
+---
+
+## 2. Google Workspace OAuth & Gmail API Connection
+
+### Symptom: User Redirects with `error=access_denied` or `error=invalid_grant`
+- **Root Cause**: Refresh token expired, user revoked app permissions in Google Account Security, or OAuth Client ID / Secret was rotated.
+- **Diagnostics**:
+  - Check application logs for event `gmail_reconnect_required`.
+  - Check user mailbox status in `/api/inboxes`.
+- **Resolution**:
+  1. User must click **"Reconnect Mailbox"** in the Dashboard (`/inboxes`) to issue a fresh authorization code and refresh token.
+  2. In Google Cloud Console, ensure Publishing Status is either **Production** or that the user email is explicitly added under **Test Users** if the app is still in testing mode.
+  3. Verify `NEXT_PUBLIC_APP_URL` matches the **Authorized redirect URIs** in Google Cloud Console:
+     `https://<YOUR_DOMAIN>/api/auth/gmail/callback`
+
+### Symptom: `Gmail API Error: 403 - Rate limit exceeded` (User Rate Limit)
+- **Root Cause**: Exceeded Google Workspace 2,000 emails/day cap or Gmail 500 emails/day personal limit.
+- **Resolution**:
+  - PaceReach enforces conservative platform limits (Lite: 50/day; Starter: 250/day). If an external tool sent emails through the same mailbox, wait for the 24-hour rolling window to reset.
+
+---
+
+## 3. Autonomous Edge Dispatcher & Cloudflare Worker
+
+### Symptom: Scheduled Campaigns Are Not Sending Automatically
+- **Root Cause**: Cloudflare Worker cron is not triggering or fails authentication against the web application.
+- **Diagnostics**:
+  - Inspect Cloudflare Worker real-time logs:
+    ```bash
+    cd cloudflare-worker && npx wrangler tail
+    ```
+  - Test the dispatch endpoint manually using `curl`:
+    ```bash
+    curl -X POST https://<YOUR_APP_URL>/api/dispatch/send       -H "Authorization: Bearer <DISPATCH_WORKER_SECRET>"       -H "Content-Type: application/json"       -d "{"batchSize": 5}"
+    ```
+- **Resolution**:
+  1. If `curl` returns `401 Unauthorized`: Verify that `DISPATCH_WORKER_SECRET` in Vercel environment variables matches `DISPATCH_WORKER_SECRET` in Cloudflare Worker secrets (`npx wrangler secret put DISPATCH_WORKER_SECRET`).
+  2. Verify that `APP_URL` in Cloudflare Worker points to your production URL (`https://yourdomain.com`), without a trailing slash.
+  3. Verify `wrangler.toml` has `crons = ["* * * * *"]` enabled.
+
+---
+
+## 4. Razorpay Payments & Webhook Verification
+
+### Symptom: Checkout Opens but Returns `BILLING_PROVIDER_NOT_CONFIGURED`
+- **Root Cause**: Missing Razorpay environment variables in the production environment.
+- **Resolution**:
+  - Verify all three variables are configured in production:
+    ```bash
+    RAZORPAY_KEY_ID=rzp_live_...
+    RAZORPAY_KEY_SECRET=...
+    RAZORPAY_WEBHOOK_SECRET=...
+    PAYMENTS_ENABLED=true
+    ```
+
+### Symptom: Webhook Returns `400 Bad Request: Invalid signature`
+- **Root Cause**: `RAZORPAY_WEBHOOK_SECRET` mismatch or webhook payload modified by an upstream reverse proxy.
+- **Resolution**:
+  1. Copy the exact secret configured in Razorpay Dashboard -> Webhooks into `RAZORPAY_WEBHOOK_SECRET`.
+  2. PaceReach parses raw request body text before JSON decoding to guarantee byte-for-byte HMAC-SHA256 signature verification.
+
+---
+
+## 5. Security & Content Security Policy (CSP)
+
+### Symptom: Browser Console Error: `Refused to execute inline script because it violates CSP directive`
+- **Root Cause**: Script tag injected without dynamic nonce propagation.
+- **Resolution**:
+  - All inline `<script>` tags must receive the cryptographic nonce generated by middleware:
+    ```tsx
+    import { headers } from "next/headers";
+    const nonce = (await headers()).get("x-nonce") ?? undefined;
+    <script nonce={nonce} ... />
+    ```
+  - Run the CSP verification test suite to ensure nonces are properly propagated:
+    ```bash
+    npm run test:security
+    ```
+
+---
+
+## 6. DNS Health & Deliverability Alignment
+
+### Symptom: Domain Health Reports SPF / DKIM / DMARC Failure
+- **Root Cause**: Missing or misconfigured TXT DNS records at the tenant domain registrar.
+- **Diagnostics**:
+  - Run query against `/api/domain/health?domain=yourdomain.com`.
+- **Resolution**:
+  1. **SPF**: Add TXT record for `@`:
+     `v=spf1 include:_spf.google.com ~all`
+  2. **DKIM**: In Google Workspace Admin Console (`admin.google.com` -> Apps -> Google Workspace -> Gmail -> Authenticate email), generate DKIM key and add TXT record `google._domainkey`.
+  3. **DMARC**: Add TXT record for `_dmarc`:
+     `v=DMARC1; p=quarantine; rua=mailto:dmarc-reports@yourdomain.com`
+
+---
+
+## 7. Stuck Queue Recovery & Poison Pill Mitigation
+
+### Symptom: Queue Jobs Remain in `processing` State Indefinitely
+- **Root Cause**: Worker crashed or HTTP connection was terminated mid-send.
+- **Resolution**:
+  1. The automated cron `/api/cron/queue-recovery` runs periodically and automatically resets jobs stuck for > 15 minutes.
+  2. To trigger manual immediate recovery via Super Admin:
+     - Navigate to `/admin/queue` in the dashboard and click **"Recover Stuck Jobs"**.
+     - Or invoke the admin recovery endpoint:
+       ```bash
+       curl -X POST https://<YOUR_APP_URL>/api/admin/queue/recover          -H "Cookie: pacereach_session=<ADMIN_SESSION_TOKEN>"
+       ```
+
+---
+
+## 8. Diagnostic Test Commands Summary
+
+| Diagnostic Target | Command | Expected Output |
+| :--- | :--- | :--- |
+| **Billing Policies & Entitlements** | `npm run test:billing` | 44 / 44 tests pass |
+| **Security & CSP Nonces** | `npm run test:security` | All checks pass |
+| **Error Handling & Circuit Breakers** | `npm run test:error-handling` | 7 / 7 tests pass |
+| **Database Pool Resiliency** | `npm run test:db` | 4 / 4 tests pass |
+| **Environment Preflight** | `npm run validate:env` | Exit 0 (all required vars present) |
+| **TypeScript Typecheck** | `npm run typecheck` | Zero errors |
+| **ESLint Quality Gate** | `npm run lint` | Zero errors, zero warnings |
+
+---
+*© 2026 PaceReach. Commercial Source Code License.*

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
+  <rect width="1200" height="630" fill="#FAF9F5"/>
+  <rect x="40" y="40" width="1120" height="550" rx="24" fill="#FFFFFF" stroke="#E5E2DC" stroke-width="2"/>
+  <circle cx="950" cy="180" r="280" fill="#80142B" fill-opacity="0.04"/>
+  <circle cx="1020" cy="380" r="220" fill="#80142B" fill-opacity="0.03"/>
+  <g transform="translate(100, 140)">
+    <rect width="72" height="72" rx="18" fill="#80142B"/>
+    <path d="M24 20h14c7.73 0 14 5.92 14 13.22s-6.27 13.22-14 13.22H32v9.34H24V20zm8 18.66h6c3.31 0 6-2.44 6-5.44s-2.69-5.44-6-5.44h-6v10.88z" fill="#FFFFFF"/>
+    <text x="96" y="50" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="44" font-weight="800" fill="#80142B" letter-spacing="-1.5">PaceReach</text>
+    <rect x="0" y="100" width="160" height="32" rx="16" fill="#FDF2F4"/>
+    <text x="16" y="122" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="14" font-weight="700" fill="#80142B">DELIVERABILITY FIRST</text>
+    <text x="0" y="190" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="48" font-weight="800" fill="#18181B" letter-spacing="-1.5">Cold Outreach Engineered to</text>
+    <text x="0" y="248" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="48" font-weight="800" fill="#80142B" letter-spacing="-1.5">Never Touch the Spam Folder.</text>
+    <text x="0" y="305" font-family="-apple-system, BlinkMacSystemFont, 'Inter', sans-serif" font-size="20" font-weight="400" fill="#52525B">Native Google Workspace OAuth • Pre-Flight Spam Scanner • Multi-Inbox Rotation</text>
+  </g>
+</svg>
