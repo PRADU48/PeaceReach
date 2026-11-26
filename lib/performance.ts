@@ -123,9 +123,11 @@ export const analyticsConfig = {
   provider: 'none'
 };
 
+import { getSiteUrl } from "@/lib/site";
+
 // Sitemap Configuration
 export const sitemapConfig = {
-  baseUrl: process.env.APP_URL || 'https://pacereach.com',
+  baseUrl: getSiteUrl(),
   changeFreq: 'weekly' as const,
   priority: 0.7,
   includePages: true,

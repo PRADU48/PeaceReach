@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-and-build:
+    name: Typecheck, Lint, Tests & Production Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run billing tests
+        run: npm run test:billing
+
+      - name: Run security verification checks
+        run: npm run test:security
+
+      - name: Run error-handling tests
+        run: npm run test:error-handling
+
+      - name: Run database pool tests
+        run: npm run test:db
+
+      - name: Run hardening regression tests
+        run: npm run test:hardening
+
+      - name: Run production Next.js build
+        run: npm run build

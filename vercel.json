@@ -1,2 +1,21 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "crons": [
+    {
+      "path": "/api/cron/webhooks",
+      "schedule": "0 1 * * *"
+    },
+    {
+      "path": "/api/cron/queue-recovery",
+      "schedule": "15 1 * * *"
+    },
+    {
+      "path": "/api/cron/billing",
+      "schedule": "30 1 * * *"
+    },
+    {
+      "path": "/api/cron/warmup",
+      "schedule": "45 1 * * *"
+    }
+  ]
 }

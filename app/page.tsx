@@ -81,7 +81,7 @@ export default async function Home() {
                   <span className="window-dot" />
                 </div>
                 <div className="window-chrome-address">
-                  app.pacereach.com/dashboard
+                  app.yourcompany.com/dashboard
                 </div>
                 <div className="window-chrome-status">
                   <span className="status-indicator-dot" />

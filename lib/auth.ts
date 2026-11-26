@@ -7,6 +7,7 @@ import { cache } from "react";
 import { getSessionVersion } from "@/lib/auth-session-store";
 import { getUserById } from "@/lib/local-store";
 import { recordPerfEvent } from "@/lib/perf-observability";
+import { getSiteDomain } from "@/lib/site";
 
 export const AUTH_COOKIE_NAME = "pacereach_session_v2";
 const LEGACY_COOKIE_NAMES = ["pacereach_token", "pacereach_session"];
@@ -109,26 +110,29 @@ export function clearAuthCookie(response: NextResponse) {
       expires: expiredAt
     });
 
-    // Clear legacy domain-scoped cookies that may still be present.
-    response.cookies.set(cookieName, "", {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isProduction ? true : false,
-      path: "/",
-      domain: ".pacereach.com",
-      maxAge: 0,
-      expires: expiredAt
-    });
+    const cookieDomain = getSiteDomain();
+    if (cookieDomain && cookieDomain !== "localhost" && !/^\d+\.\d+\.\d+\.\d+$/.test(cookieDomain)) {
+      const bareDomain = cookieDomain.replace(/^www\./, "");
+      response.cookies.set(cookieName, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: isProduction ? true : false,
+        path: "/",
+        domain: `.${bareDomain}`,
+        maxAge: 0,
+        expires: expiredAt
+      });
 
-    response.cookies.set(cookieName, "", {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isProduction ? true : false,
-      path: "/",
-      domain: "pacereach.com",
-      maxAge: 0,
-      expires: expiredAt
-    });
+      response.cookies.set(cookieName, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: isProduction ? true : false,
+        path: "/",
+        domain: bareDomain,
+        maxAge: 0,
+        expires: expiredAt
+      });
+    }
   }
 }
 

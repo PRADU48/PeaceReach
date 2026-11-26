@@ -15,9 +15,9 @@ const webhookSchema = z.object({
 import { timingSafeStringEqual } from "@/lib/security";
 
 function verifyWebhookSecret(request: Request) {
-  const secret = process.env.DELIVERABILITY_WEBHOOK_SECRET || process.env.CRON_SECRET;
+  const secret = process.env.DELIVERABILITY_WEBHOOK_SECRET?.trim();
   if (!secret) {
-    return process.env.NODE_ENV !== "production";
+    return false;
   }
 
   const auth = request.headers.get("authorization");

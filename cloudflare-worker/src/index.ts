@@ -71,11 +71,7 @@ function isProductionEnv(env: Env) {
 }
 
 function getAppUrl(env: Env): string {
-  const url = env.APP_URL || "";
-  if (url.trim() === "https://pacereach.com") {
-    return "https://www.pacereach.com";
-  }
-  return url;
+  return (env.APP_URL || "").trim().replace(/\/+$/, "");
 }
 
 function makeRequestId() {

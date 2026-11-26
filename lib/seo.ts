@@ -3,9 +3,9 @@
  * Helps generate schema.org markup and SEO metadata
  */
 
-export const siteUrl = process.env.APP_URL?.startsWith("http")
-  ? process.env.APP_URL
-  : "https://pacereach.com";
+import { siteUrl } from "@/lib/site";
+
+export { siteUrl };
 
 // FAQ Schema for FAQ pages
 export const generateFAQSchema = (faqs: Array<{ question: string; answer: string }>) => ({

@@ -2,8 +2,11 @@ import { timingSafeStringEqual } from "@/lib/security";
 
 // Shared helper for cron route validation
 export function isValidCronRequest(request: Request): boolean {
-  const cronSecret = process.env.INTERNAL_WORKER_SECRET || process.env.CRON_SECRET;
-  if (!cronSecret) {
+  const candidates = [process.env.CRON_SECRET, process.env.INTERNAL_WORKER_SECRET]
+    .map((value) => value?.trim())
+    .filter((value): value is string => Boolean(value));
+
+  if (candidates.length === 0) {
     return false;
   }
 
@@ -14,5 +17,5 @@ export function isValidCronRequest(request: Request): boolean {
   }
 
   const token = authHeader.substring(7);
-  return timingSafeStringEqual(token, cronSecret);
+  return candidates.some((secret) => timingSafeStringEqual(token, secret));
 }

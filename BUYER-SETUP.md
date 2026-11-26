@@ -1,173 +1,189 @@
 # Buyer Deployment & Operations Setup Guide
 
 **Target Reader**: Technical Lead / Systems Engineer / DevOps Engineer (Acquiring Organization)  
-**Platform**: PaceReach Platform Source Code  
-**Prerequisites**: Node.js 18+ or 20+ LTS, npm 9+, Git, OpenSSL  
+**Platform**: PaceReach SaaS Platform Source Code  
+**Prerequisites**: Node.js 22 LTS (or 18+/20+ LTS), npm 9+, Git, OpenSSL
 
 ---
 
-## 1. Quick Start: Local Development
+## 1. Installation
 
-### Step 1: Install Dependencies
-Inside the project root:
 ```bash
-npm install
+git clone <your-private-repo-url>
+cd PeaceReach
+npm ci
 ```
 
-### Step 2: Configure Environment Variables
-Copy the template configuration:
+---
+
+## 2. Required Environment Variables & White-Labeling
+
+Copy `.env.example` to `.env`:
+
 ```bash
 cp .env.example .env
 ```
 
-Generate 32-byte cryptographic hex keys using `openssl`:
+Generate 32-byte cryptographic hex keys:
+
 ```bash
-# Generate JWT Secret
-openssl rand -hex 32
-
-# Generate AES Token Encryption Key (must be exactly 64 hex characters / 32 bytes)
-openssl rand -hex 32
-
-# Generate Dispatch Worker Shared Secret
-openssl rand -hex 32
+openssl rand -hex 32 # JWT_SECRET
+openssl rand -hex 32 # ENCRYPTION_KEY (64 hex chars / 32 bytes)
+openssl rand -hex 32 # DISPATCH_WORKER_SECRET
+openssl rand -hex 32 # INTERNAL_WORKER_SECRET
+openssl rand -hex 32 # CRON_SECRET
+openssl rand -hex 32 # DELIVERABILITY_WEBHOOK_SECRET
+openssl rand -hex 32 # TOKEN_SIGNING_SECRET
 ```
-Paste the generated strings into `JWT_SECRET`, `ENCRYPTION_KEY`, and `DISPATCH_WORKER_SECRET` in your `.env`.
 
-### Step 3: Run Typecheck and Verification
-```bash
-npm run typecheck
-npm run lint
-```
-Both commands must pass with **0 errors**.
+### Custom Domain & White-Labeling
+All domain references (SEO canonical URLs, OAuth redirect URIs, SMTP `Message-ID` headers, auth cookie cleanup, and Cloudflare Worker callbacks) are driven by `APP_URL`:
 
-### Step 4: Launch Local Development Server
-```bash
-npm run dev
+```env
+APP_URL="https://app.yourdomain.com"
 ```
-Navigate to `http://localhost:3000`.
+
+No source-code edits are required to rebrand the domain. In production, `APP_URL` is mandatory and must use `https://` (non-localhost).
 
 ---
 
-## 2. Supabase & Database Setup
+## 3. Database & Supabase Setup
 
-The application uses PostgreSQL with Row Level Security (RLS) policies.
+The application uses PostgreSQL (Supabase) with Row Level Security (RLS).
 
-### Option A: Using Hosted Supabase (Recommended)
-1. Sign up at [supabase.com](https://supabase.com) and create a new project.
+1. Create a Supabase project at [supabase.com](https://supabase.com).
 2. In **Project Settings -> Database**, retrieve:
-   - **Transaction Pooler Connection String** (Port 6543) $\rightarrow$ Set to `DATABASE_URL`
-   - **Direct Connection String** (Port 5432) $\rightarrow$ Set to `DIRECT_URL`
+   - **Transaction Pooler Connection String** (Port `6543`) -> `DATABASE_URL` (keep `DB_POOL_MAX="2"` on Vercel serverless).
+   - **Direct Connection String** (Port `5432`) -> `DIRECT_URL` (for migrations).
 3. In **Project Settings -> API**, copy:
-   - `Project URL` $\rightarrow$ Set to `NEXT_PUBLIC_SUPABASE_URL`
-   - `anon / public key` $\rightarrow$ Set to `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `service_role key` $\rightarrow$ Set to `SUPABASE_SERVICE_ROLE_KEY`
-4. Apply all 48 database migrations:
+   - `Project URL` -> `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_URL`
+   - `anon / public` key -> `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+   - `service_role` key -> `SUPABASE_SERVICE_ROLE_KEY` (server-only, never expose to client).
+4. Apply all **49 migrations** in `supabase/migrations/` (including `20260706_enable_rls_all_server_tables.sql`):
    ```bash
-   # Using Supabase CLI:
    npx supabase link --project-ref your-project-ref
    npx supabase db push
-   # Or execute the SQL files in supabase/migrations/ sequentially against your database
    ```
-5. Test database connectivity:
+5. Verify database connectivity:
    ```bash
    npm run check:db
    ```
 
----
-
-## 3. Google OAuth 2.0 & Gmail API Setup
-
-To allow users to connect their Google Workspace or Gmail accounts for cold outreach:
-
-1. Open the [Google Cloud Console](https://console.cloud.google.com).
-2. Create a new project (e.g., `YourCompany-Outreach`).
-3. Enable the **Gmail API** in **APIs & Services -> Library**.
-4. Go to **APIs & Services -> OAuth consent screen**:
-   - Choose **User Type**:
-     - *Internal*: If only users within your Google Workspace organization will connect. No verification required.
-     - *External*: If public users will connect. Requires standard Google app verification.
-   - Add scopes:
-     - `https://www.googleapis.com/auth/gmail.send`
-     - `https://www.googleapis.com/auth/gmail.readonly`
-     - `https://www.googleapis.com/auth/gmail.modify`
-5. Go to **APIs & Services -> Credentials**:
-   - Create **OAuth client ID** $\rightarrow$ Web application.
-   - Set **Authorized redirect URIs** to:
-     - Local: `http://localhost:3000/api/auth/google/callback`
-     - Production: `https://yourdomain.com/api/auth/google/callback`
-6. Copy the Client ID and Client Secret into `.env`:
-   - `GOOGLE_CLIENT_ID`
-   - `GOOGLE_CLIENT_SECRET`
+### RLS Security Architecture
+- **Client-scoped snake_case tables** (`users`, `workspaces`, `campaigns`, `campaign_steps`, `contacts`, `provider_accounts`, `email_accounts`, `email_jobs`, `email_events`, `unsubscribes`, `suppression_list`, `beta_access`, `workspace_usage_daily`) enforce `auth.uid()` RLS policies.
+- **Server-only tables** (`"User"`, `"SmtpAccount"`, `"PasswordResetToken"`, `"Billing*"`, `"Admin*"`, `"Ops*"`, `"EmailJob"`, etc.) have RLS enabled with default-deny for `anon` and `authenticated` PostgREST roles; the Next.js backend accesses them exclusively via `pg` (`DATABASE_URL`) or `SUPABASE_SERVICE_ROLE_KEY`.
 
 ---
 
-## 4. Razorpay Payment Gateway Setup
+## 4. Email Provider Configuration (Google OAuth & SMTP)
 
-1. Log in to [dashboard.razorpay.com](https://dashboard.razorpay.com).
-2. In **Settings -> API Keys**, generate your **Key ID** and **Key Secret**.
-   - Set `RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID`
-   - Set `RAZORPAY_KEY_SECRET`
-3. In **Settings -> Webhooks**, click **Add New Webhook**:
-   - Webhook URL: `https://yourdomain.com/api/payments/webhook`
-   - Secret: Generate a random string and set it in `RAZORPAY_WEBHOOK_SECRET`
-   - Active Events:
-     - `subscription.activated`
-     - `subscription.charged`
-     - `subscription.cancelled`
-     - `subscription.halted`
-     - `payment.captured`
-     - `payment.failed`
-4. Plan auto-provisioning:
-   - The platform auto-creates Razorpay subscription plans upon the first checkout transaction using the internal configurations in `lib/billing/plans.ts`.
+1. In [Google Cloud Console](https://console.cloud.google.com), enable the **Gmail API**.
+2. Configure the OAuth consent screen with scopes:
+   - `https://www.googleapis.com/auth/gmail.send`
+   - `https://www.googleapis.com/auth/userinfo.email`
+   - `openid`
+3. Create a Web Application OAuth client ID with Authorized Redirect URI:
+   - Local: `http://localhost:3000/api/auth/oauth/callback`
+   - Production: `https://app.yourdomain.com/api/auth/oauth/callback`
+4. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`.
+5. Configure transactional SMTP (`TRANSACTIONAL_SMTP_HOST`, `TRANSACTIONAL_SMTP_PORT`, `TRANSACTIONAL_SMTP_USERNAME`, `TRANSACTIONAL_SMTP_PASSWORD`, `TRANSACTIONAL_FROM_EMAIL`).
 
 ---
 
-## 5. Cloudflare Worker Deployment (Autonomous Dispatcher)
+## 5. Razorpay Payment Gateway Setup
 
-The queue dispatcher triggers every 2 minutes to send queued campaign emails with deliverability ramps.
-
-1. Navigate to the worker directory:
-   ```bash
-   cd cloudflare-worker
-   npm install
-   ```
-2. Authenticate Wrangler CLI to your Cloudflare account:
-   ```bash
-   npx wrangler login
-   ```
-3. Set your worker secrets in Cloudflare:
-   ```bash
-   npx wrangler secret put DISPATCH_WORKER_SECRET
-   npx wrangler secret put TOKEN_SIGNING_SECRET
-   ```
-   *(Ensure `DISPATCH_WORKER_SECRET` matches the value in your Next.js app `.env`)*
-4. Deploy the worker:
-   ```bash
-   npx wrangler deploy
-   ```
-5. In your Next.js `.env`, set:
-   ```env
-   DISPATCH_WORKER_URL=https://pacereach-dispatch-worker.[your-subdomain].workers.dev
-   ```
+1. In [dashboard.razorpay.com](https://dashboard.razorpay.com), generate your API keys:
+   - `RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID`
+   - `RAZORPAY_KEY_SECRET`
+2. Configure Webhook URL: `https://app.yourdomain.com/api/payments/webhook` with `RAZORPAY_WEBHOOK_SECRET` and events:
+   - `subscription.activated`, `subscription.charged`, `subscription.cancelled`, `subscription.halted`, `payment.captured`, `payment.failed`
+3. Set `PAYMENTS_ENABLED="true"` when ready to accept live payments.
 
 ---
 
-## 6. Cloudflare Turnstile (Bot Protection)
+## 6. Cloudflare Worker Deployment (Email Dispatcher)
 
-1. In your Cloudflare dashboard, go to **Turnstile**.
-2. Add a site for your domain.
-3. Add the keys to `.env`:
-   - `NEXT_PUBLIC_TURNSTILE_SITE_KEY`
-   - `TURNSTILE_SECRET_KEY`
+The Cloudflare Worker (`cloudflare-worker/wrangler.toml`) runs every minute (`* * * * *`) to dispatch queued campaign emails.
+
+```bash
+cd cloudflare-worker
+npm install
+npx wrangler login
+npx wrangler secret put SUPABASE_URL
+npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put DISPATCH_WORKER_SECRET
+npx wrangler secret put INTERNAL_WORKER_SECRET
+npx wrangler secret put ENCRYPTION_KEY
+npx wrangler secret put TOKEN_SIGNING_SECRET
+npx wrangler secret put APP_URL
+npx wrangler deploy
+```
+
+Set `DISPATCH_WORKER_URL` in your Next.js `.env` to the deployed `workers.dev` (or custom) URL.
 
 ---
 
-## 7. Production Deployment Checklist
+## 7. Vercel Deployment & Cron Scheduling
 
-- [ ] All required variables in `.env` are filled out without placeholders.
-- [ ] Database migrations applied (`npm run db:setup`).
-- [ ] Google OAuth redirect URI matches your live domain.
-- [ ] Razorpay webhook URL configured and verified with test payment.
-- [ ] Cloudflare Worker deployed and cron trigger active.
-- [ ] Custom domain DNS (SPF, DKIM, DMARC) configured for sending domains.
-- [ ] Build succeeds: `npm run build`.
+1. Import the repository into Vercel and set all production environment variables (including `CRON_SECRET`, `ADMIN_EMAILS`, and `LEGAL_SUPPORT_EMAIL`).
+2. `vercel.json` schedules the 4 internal maintenance endpoints daily (compatible with Vercel Hobby & Pro):
+   - `/api/cron/webhooks` (`0 1 * * *`)
+   - `/api/cron/queue-recovery` (`15 1 * * *`)
+   - `/api/cron/billing` (`30 1 * * *`)
+   - `/api/cron/warmup` (`45 1 * * *`)
+3. Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` to these endpoints. On Vercel Pro or an external scheduler (e.g., cron-job.org), you may increase `/api/cron/webhooks` and `/api/cron/queue-recovery` to every 5–15 minutes.
+
+---
+
+## 8. Security Configuration
+
+- **Auth & RBAC**: JWT cookies (`pacereach_session_v2`), `ADMIN`/`SUPER_ADMIN` role enforcement in `middleware.ts`, and `ADMIN_EMAILS` allowlist.
+- **Encryption**: SMTP/OAuth credentials encrypted at rest with AES-256-GCM (`ENCRYPTION_KEY`).
+- **Bot Protection**: Configure Cloudflare Turnstile (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `TURNSTILE_ENABLED="true"`).
+- **Webhooks**: Delivery webhook (`/api/webhooks/delivery`) strictly requires `DELIVERABILITY_WEBHOOK_SECRET` and fails closed if missing.
+- **CSP**: Per-request cryptographic nonces generated in `middleware.ts`.
+
+---
+
+## 9. Backup & Recovery
+
+- **Database**: Enable Supabase Point-in-Time Recovery (PITR) or scheduled `pg_dump` backups via `DIRECT_URL`.
+- **Queue Recovery**: Stuck `PROCESSING` email jobs (>15 minutes) are automatically reclaimed or marked `FAILED` transactionally via `lib/queue-recovery.ts` (invoked by both `/api/cron/queue-recovery` and `/api/internal/worker` using `QueueWorkerLease` + `FOR UPDATE SKIP LOCKED`).
+
+---
+
+## 10. Testing & Verification
+
+Run the full local verification suite (also enforced by `.github/workflows/ci.yml`):
+
+```bash
+npm run typecheck
+npm run lint
+npm run test:billing
+npm run test:security
+npm run test:error-handling
+npm run test:db
+npm run test:hardening
+npm run build
+```
+
+---
+
+## 11. Production Launch Checklist
+
+- [ ] All required `.env` secrets generated (no placeholders).
+- [ ] `APP_URL` set to your custom `https://` domain.
+- [ ] All 49 Supabase migrations applied (`20260706_enable_rls_all_server_tables.sql` included).
+- [ ] Google OAuth redirect URI updated to `https://app.yourdomain.com/api/auth/oauth/callback`.
+- [ ] Razorpay live keys & webhook configured.
+- [ ] Cloudflare Worker deployed with matching secrets and active `* * * * *` cron.
+- [ ] Vercel `CRON_SECRET` set and `/api/health/ready` returning `200`.
+- [ ] `npm run build` and all `npm run test:*` suites pass with 0 errors.
+
+---
+
+## 12. Known Limitations
+
+- **Vercel Hobby Cron Frequency**: `vercel.json` uses daily schedules so deployments succeed on Vercel Free/Hobby plans; high-volume production deployments should upgrade to Vercel Pro or trigger `/api/cron/webhooks` and `/api/cron/queue-recovery` every 5 minutes via an external cron.
+- **E2E Browser Tests**: Automated tests cover billing, security headers/CSP, error core, DB pooling, and hardening regressions; there is no Playwright/Cypress browser E2E suite included.
+- **Theme**: The UI is designed around a light warm-neutral + burgundy palette; `.dark` CSS tokens are defined in `app/globals.css`, but no user-facing dark-mode toggle is exposed.

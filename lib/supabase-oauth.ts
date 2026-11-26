@@ -3,7 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { getAppBaseUrl, GMAIL_OAUTH_SCOPES } from "@/lib/gmail-oauth";
 
-export type OAuthMode = "login" | "signup" | "connect";
+export type OAuthMode = "connect";
 
 export type StoredGmailOAuthCredentials = {
   accessToken: string;

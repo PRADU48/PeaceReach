@@ -3,6 +3,7 @@
 import nodemailer, { type Transporter } from "nodemailer";
 import { randomUUID } from "crypto";
 import { decryptValue } from "@/lib/crypto";
+import { getSiteDomain } from "@/lib/site";
 
 export type EmailProvider = "gmail" | "resend" | "smtp";
 
@@ -147,7 +148,7 @@ export async function sendMailWithSmtp({ smtp, to, subject, text, unsubscribeUrl
       subject,
       text,
       html: text,
-      messageId: jobId ? `<${jobId}@pacereach.com>` : undefined,
+      messageId: jobId ? `<${jobId}@${getSiteDomain()}>` : undefined,
       headers: Object.keys(headers).length > 0 ? headers : undefined
     });
 
