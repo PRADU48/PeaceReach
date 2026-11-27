@@ -1,11 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useConsent } from "@/components/consent-provider";
+import { useDialogAccessibility } from "@/lib/use-dialog-accessibility";
 
 export function ConsentPreferencesModal() {
   const { consent, isPreferencesOpen, closePreferences, savePreferences, acceptAll, hasHydrated } = useConsent();
   const [analyticsEnabled, setAnalyticsEnabled] = useState(Boolean(consent?.analytics));
+  const dialogRef = useRef<HTMLElement | null>(null);
+
+  useDialogAccessibility(Boolean(hasHydrated && isPreferencesOpen), closePreferences, dialogRef);
 
   useEffect(() => {
     if (isPreferencesOpen) {
@@ -20,6 +24,8 @@ export function ConsentPreferencesModal() {
   return (
     <div className="consent-modal-backdrop" role="presentation" onClick={closePreferences}>
       <section
+        ref={dialogRef}
+        tabIndex={-1}
         className="consent-modal"
         role="dialog"
         aria-modal="true"

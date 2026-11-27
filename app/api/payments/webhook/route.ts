@@ -70,7 +70,7 @@ const POSTHandler = async function POST(request: Request) {
   } catch (error) {
     const response = fail(
       "WEBHOOK_PROCESSING_FAILED",
-      error instanceof Error ? error.message : "Webhook processing failed",
+      "Webhook processing failed",
       { status: 400, headers: buildSecurityHeaders(request) } // 400 so razorpay might retry or we correctly reject
     );
     await recordApiRouteMetric({ request, route: "/api/payments/webhook", startedAt, status: response.status, error });

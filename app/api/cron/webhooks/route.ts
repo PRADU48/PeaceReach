@@ -37,6 +37,6 @@ export async function GET(request: Request) {
       [randomUUID(), "cron.webhooks", JSON.stringify({ success: false, durationMs, error: error.message || String(error) })]
     );
     logger.error("cron.webhook_processing_failed", { error: error.message || String(error) });
-    return Response.json({ error: error.message || String(error) }, { status: 500 });
+    return Response.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

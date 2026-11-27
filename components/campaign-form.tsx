@@ -294,21 +294,54 @@ export function CampaignForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading) return;
     setError(null);
     setStatus(null);
 
+    if (!name.trim()) {
+      setActiveStep(1);
+      setError("Please enter a campaign name before launching.");
+      return;
+    }
+
+    if (abTestingEnabled && useAbTest) {
+      if (!abName.trim() || !subjectA.trim() || !subjectB.trim() || !bodyA.trim() || !bodyB.trim()) {
+        setActiveStep(1);
+        setError("Please complete all A/B test subject and body fields before launching.");
+        return;
+      }
+    } else if (!subject.trim() || !message.trim()) {
+      setActiveStep(1);
+      setError("Please enter an email subject and message body before launching.");
+      return;
+    }
+
+    if (!recipientsRaw.trim()) {
+      setActiveStep(2);
+      setError("Please add at least one recipient before launching.");
+      return;
+    }
+
+    if (mode === "later" && !scheduledAt.trim()) {
+      setActiveStep(3);
+      setError("Please choose a scheduled date and time before launching.");
+      return;
+    }
+
+    setLoading(true);
+
     const checked = await runSafetyCheck();
     if (!checked) {
+      setLoading(false);
       return;
     }
 
     if (checked.safety && checked.safety.warnings.length > 0 && !needsSafetyAcknowledge) {
       setNeedsSafetyAcknowledge(true);
+      setLoading(false);
       setStatus("Deliverability warnings detected. Review recommendations and click 'Launch Anyway' to proceed.");
       return;
     }
-
-    setLoading(true);
 
     const abTestPayload =
       abTestingEnabled && useAbTest
@@ -348,9 +381,9 @@ export function CampaignForm({
       } catch {
         payload = null;
       }
-      setLoading(false);
 
       if (!response.ok) {
+        setLoading(false);
         setError(parseApiErrorMessage(payload, "Failed to create campaign"));
         return;
       }
@@ -413,22 +446,20 @@ export function CampaignForm({
               {OUTFLO_PLAYBOOKS.map((playbook) => {
                 const isSelected = selectedPlaybookId === playbook.id;
                 return (
-                  <div
+                  <button
                     key={playbook.id}
+                    type="button"
+                    aria-pressed={isSelected}
                     className={`playbook-card ${isSelected ? "active" : ""}`}
                     onClick={() => applyPlaybook(playbook.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") applyPlaybook(playbook.id);
-                    }}
+                    style={{ textAlign: "left" }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                       <span className="playbook-title">{playbook.name}</span>
                       {isSelected ? <span className="pill pill-burgundy" style={{ fontSize: "0.7rem" }}>Selected</span> : null}
                     </div>
                     <span className="playbook-subtitle">{playbook.audience}</span>
-                  </div>
+                  </button>
                 );
               })}
             </div>

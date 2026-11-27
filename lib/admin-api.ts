@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAdminApiUser, type AdminActor } from "@/lib/admin-access";
 import { writeAdminAuditLog } from "@/lib/rbac";
 import { getRequestContext } from "@/lib/request-context";
+import { enforceCsrfProtection } from "@/lib/security";
 
 export function ok<T>(data: T, status = 200) {
   return NextResponse.json({ ok: true, data }, { status });
@@ -26,7 +27,13 @@ export function fail(code: string, message: string, status = 400) {
   );
 }
 
-export async function requireAdminForRoute() {
+export async function requireAdminForRoute(request?: Request) {
+  if (request) {
+    const csrfError = enforceCsrfProtection(request, { responseType: "fail" });
+    if (csrfError) {
+      return { ok: false as const, response: csrfError };
+    }
+  }
   return requireAdminApiUser();
 }
 

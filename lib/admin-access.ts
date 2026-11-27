@@ -9,8 +9,8 @@ export type AdminActor = CurrentUser & {
   isSuperAdmin: boolean;
 };
 
-function getAllowedAdminEmails(): string[] {
-  const emailsStr = process.env.ADMIN_EMAILS || "admin@example.com";
+export function getAllowedAdminEmails(): string[] {
+  const emailsStr = process.env.ADMIN_EMAILS ?? "";
   return emailsStr
     .split(",")
     .map((e) => e.trim().toLowerCase())

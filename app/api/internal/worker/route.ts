@@ -1,4 +1,4 @@
-import { processWebhookQueue, runBillingReconciliation } from "@/lib/billing/service";
+import { processWebhookQueue } from "@/lib/billing/service";
 import { processTransactionalEmailOutbox } from "@/lib/transactional-mail";
 import { logger } from "@/lib/logger";
 import { isValidCronRequest } from "@/lib/cron-auth";
@@ -49,9 +49,6 @@ export const GET = withApiErrorHandling(async function GET(request: Request) {
       isLocalDevNoDb
         ? Promise.resolve({ processed: 0, skipped: "local_dev" })
         : processWebhookQueue({ limit: 3 }),
-      isLocalDevNoDb
-        ? Promise.resolve({ scanned: 0, repaired: 0 })
-        : runBillingReconciliation({ limit: 3 }),
       runInlineQueueRecovery(),
       dispatchCampaignQueue()
     ]);
@@ -71,11 +68,11 @@ export const GET = withApiErrorHandling(async function GET(request: Request) {
     }
 
     let requeuedRecovered = 0;
-    const recoveryResult = results[3];
+    const recoveryResult = results[2];
     if (recoveryResult && recoveryResult.status === "fulfilled") {
       requeuedRecovered = (recoveryResult.value as any)?.recoveredCount || 0;
     }
-    const dispatchResult = results[4];
+    const dispatchResult = results[3];
     const dispatchSummary =
       dispatchResult?.status === "fulfilled"
         ? dispatchResult.value
@@ -129,18 +126,40 @@ export const GET = withApiErrorHandling(async function GET(request: Request) {
       }
     }
 
+    const transactionalCount =
+      results[0]?.status === "fulfilled" ? Number((results[0].value as any)?.processed || 0) : 0;
+    const webhookCount =
+      results[1]?.status === "fulfilled" ? Number((results[1].value as any)?.processed || 0) : 0;
+    const recoveryCancelledCount =
+      results[2]?.status === "fulfilled" ? Number((results[2].value as any)?.cancelledCount || 0) : 0;
+    const dispatchProcessedCount =
+      dispatchResult?.status === "fulfilled"
+        ? Number((dispatchResult.value as any)?.payload?.processed || 0)
+        : 0;
+    const totalWorkPerformed =
+      transactionalCount +
+      webhookCount +
+      requeuedRecovered +
+      recoveryCancelledCount +
+      dispatchProcessedCount;
+
     const executionTimeMs = Date.now() - startTime;
     logger.info("cron.worker_completed", {
       executionTimeMs,
       tasksProcessed: results.length,
+      totalWorkPerformed,
       failures: failures.length
     });
 
-    if (!isLocalDevNoDb) {
+    if (!isLocalDevNoDb && (failures.length > 0 || totalWorkPerformed > 0)) {
       await pool.query(
         `INSERT INTO "SystemEvent" (id, "eventType", "userId", metadata, "createdAt")
          VALUES ($1, $2, NULL, $3, NOW())`,
-        [randomUUID(), "cron.worker", JSON.stringify({ success: true, durationMs: executionTimeMs, failures: failures.length })]
+        [
+          randomUUID(),
+          "cron.worker",
+          JSON.stringify({ success: failures.length === 0, durationMs: executionTimeMs, totalWorkPerformed, failures: failures.length })
+        ]
       );
     }
 

@@ -35,27 +35,16 @@ function createLogoutResponse(request: Request, asRedirect: boolean) {
 }
 
 const GETHandler = async function GET(request: Request) {
-  const rateLimitedResponse = await enforceRouteRateLimit({
-    request,
-    key: "auth-logout-get",
-    limit: 20,
-    windowMs: 15 * 60 * 1000,
-    message: "Too many logout requests. Try again later."
-  });
-  if (rateLimitedResponse) {
-    return rateLimitedResponse;
-  }
-
-  const user = await getCurrentUser();
-  if (user) {
-    await invalidateUserSessions(user.id, "logout", {
-      ipAddress: getClientIp(request),
-      userAgent: request.headers.get("user-agent"),
-      requestId: getRequestId(request)
-    });
-  }
-
-  return createLogoutResponse(request, true);
+  return NextResponse.json(
+    { error: "Method not allowed. Use POST to log out." },
+    {
+      status: 405,
+      headers: {
+        ...buildSecurityHeaders(request),
+        Allow: "POST"
+      }
+    }
+  );
 }
 
 const POSTHandler = async function POST(request: Request) {

@@ -5,7 +5,7 @@ import { runQueueRecovery } from "@/lib/admin-data";
 const recoverSchema = z.object({ confirmation: z.literal("CONFIRM") }).strict();
 
 export async function POST(request: Request) {
-  const access = await requireAdminForRoute();
+  const access = await requireAdminForRoute(request);
   if (!access.ok) return access.response;
 
   const parsed = await parseJsonBody(request, recoverSchema);

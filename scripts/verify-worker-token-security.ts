@@ -36,7 +36,8 @@ async function main() {
   const tamperedPayloadResult = await __test__.verifySignedToken(env as any, tamperedPayload, "click");
   assert(!tamperedPayloadResult.ok, "tampered payload should be rejected");
 
-  const tamperedSignature = `${payload}.${sig.slice(0, -1)}A`;
+  const tamperedSigChar = sig.slice(-1) === "A" ? "B" : "A";
+  const tamperedSignature = `${payload}.${sig.slice(0, -1)}${tamperedSigChar}`;
   const tamperedSignatureResult = await __test__.verifySignedToken(env as any, tamperedSignature, "click");
   assert(!tamperedSignatureResult.ok, "tampered signature should be rejected");
 

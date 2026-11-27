@@ -39,12 +39,15 @@ export function SmtpForm() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   async function load() {
     try {
       const response = await fetch("/api/inboxes", { cache: "no-store" });
       if (!response.ok) {
+        const errPayload = await response.json().catch(() => null);
+        setError(errPayload?.error || "Failed to load inbox settings. Please refresh.");
         return;
       }
 
@@ -144,11 +147,13 @@ export function SmtpForm() {
   }
 
   async function onDelete(id: string) {
+    if (deletingId) return;
+    setDeletingId(id);
     setError(null);
     setMessage(null);
 
     try {
-      const response = await fetch(`/api/inboxes?id=${id}`, {
+      const response = await fetch(`/api/inboxes?id=${encodeURIComponent(id)}`, {
         method: "DELETE"
       });
 
@@ -162,6 +167,8 @@ export function SmtpForm() {
       await load();
     } catch {
       setError("Network error — failed to remove mailbox.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -285,29 +292,6 @@ export function SmtpForm() {
                 {provider === "smtp" && "Standard SMTP relay works with any provider (Amazon SES, SendGrid, Mailgun, Zoho, etc.)."}
               </p>
             </div>
-
-            {provider === "gmail" && (
-              <div>
-                <label htmlFor="fromEmail" style={{ fontSize: "0.85rem" }}>
-                  Workspace / Gmail Address
-                </label>
-                <input
-                  id="fromEmail"
-                  type="email"
-                  placeholder="founder@company.com or your-email@gmail.com"
-                  value={form.fromEmail}
-                  onChange={(event) => {
-                    const email = event.target.value;
-                    setForm((prev) => ({
-                      ...prev,
-                      fromEmail: email,
-                      username: email
-                    }));
-                  }}
-                  required
-                />
-              </div>
-            )}
 
             {provider === "gmail" && (
               <div
@@ -553,27 +537,28 @@ export function SmtpForm() {
                           ) : null}
                           {account.id ? (
                             <>
-                              <button
-                                type="button"
-                                className="ghost-button"
-                                style={{ padding: "4px 9px", fontSize: "0.78rem" }}
-                                onClick={() => {
-                                  const isGoogle = account.host === "gmail" || account.host === "gmail-api";
-                                  setProvider(isGoogle ? "smtp" : account.host === "resend" ? "resend" : "smtp");
-                                  setForm({
-                                    id: account.id,
-                                    host: isGoogle ? "smtp.gmail.com" : account.host,
-                                    port: account.port || 587,
-                                    secure: account.secure,
-                                    username: account.username || account.fromEmail,
-                                    password: "",
-                                    fromEmail: account.fromEmail
-                                  });
-                                  window.scrollTo({ top: 0, behavior: "smooth" });
-                                }}
-                              >
-                                Edit
-                              </button>
+                              {!(account.host === "gmail" || account.host === "gmail-api") ? (
+                                <button
+                                  type="button"
+                                  className="ghost-button"
+                                  style={{ padding: "4px 9px", fontSize: "0.78rem" }}
+                                  onClick={() => {
+                                    setProvider(account.host === "resend" ? "resend" : "smtp");
+                                    setForm({
+                                      id: account.id,
+                                      host: account.host,
+                                      port: account.port || 587,
+                                      secure: account.secure,
+                                      username: account.username || account.fromEmail,
+                                      password: "",
+                                      fromEmail: account.fromEmail
+                                    });
+                                    window.scrollTo({ top: 0, behavior: "smooth" });
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                              ) : null}
                               <button
                                 type="button"
                                 className="ghost-button"
@@ -587,9 +572,10 @@ export function SmtpForm() {
                                 type="button"
                                 className="ghost-button"
                                 style={{ padding: "4px 9px", fontSize: "0.78rem", color: "var(--error)" }}
+                                disabled={deletingId === account.id}
                                 onClick={() => void onDelete(account.id!)}
                               >
-                                Remove
+                                {deletingId === account.id ? "Removing..." : "Remove"}
                               </button>
                             </>
                           ) : null}

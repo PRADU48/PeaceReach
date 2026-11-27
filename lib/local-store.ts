@@ -3117,21 +3117,58 @@ export async function listSmtpAccountsByUserId(userId: string) {
 
 export async function upsertSmtpAccount(userId: string, input: SmtpAccountRecord) {
   try {
+    if (input.id) {
+      const existing = await dbClient.smtpAccount.findUnique({ where: { id: input.id } });
+      if (!existing || existing.userId !== userId) {
+        throw new Error("SMTP inbox not found");
+      }
+      await dbClient.smtpAccount.upsert({
+        where: { id: input.id },
+        update: {
+          host: input.host,
+          port: input.port,
+          username: input.username,
+          encryptedPassword: input.encryptedPassword,
+          fromEmail: input.fromEmail,
+          secure: input.secure,
+          updatedAt: new Date()
+        } as any,
+        create: {
+          id: input.id,
+          userId,
+          host: input.host,
+          port: input.port,
+          username: input.username,
+          encryptedPassword: input.encryptedPassword,
+          fromEmail: input.fromEmail,
+          secure: input.secure,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        } as any
+      });
+      return;
+    }
+
     await dbClient.smtpAccount.upsert({
-      where: input.id ? { id: input.id } : { userId, fromEmail: input.fromEmail },
+      where: { userId, fromEmail: input.fromEmail },
       update: {
         ...input,
+        userId,
         updatedAt: new Date()
       } as any,
       create: {
         id: randomUUID(),
         ...input,
+        userId,
         createdAt: new Date(),
         updatedAt: new Date()
       } as any
     });
     return;
   } catch (error) {
+    if (error instanceof Error && error.message === "SMTP inbox not found") {
+      throw error;
+    }
     console.error("Primary DB upsertSmtpAccount failed:", error instanceof Error ? error.message : error);
     // Fall through to attempt Supabase REST fallback (works in production)
   }
@@ -3142,21 +3179,29 @@ export async function upsertSmtpAccount(userId: string, input: SmtpAccountRecord
       const now = new Date().toISOString();
       const existing = input.id
         ? await supabaseRestRequest<StoreSmtpAccount[]>("SmtpAccount", {
-            query: new URLSearchParams({ select: "id", id: `eq.${input.id}` }).toString()
+            query: new URLSearchParams({
+              select: "id,userId",
+              id: `eq.${input.id}`,
+              userId: `eq.${userId}`
+            }).toString()
           })
         : await supabaseRestRequest<StoreSmtpAccount[]>("SmtpAccount", {
             query: new URLSearchParams({
-              select: "id",
+              select: "id,userId",
               userId: `eq.${userId}`,
               fromEmail: `eq.${input.fromEmail}`
             }).toString()
           });
 
+      if (input.id && (!existing || existing.length === 0)) {
+        throw new Error("SMTP inbox not found");
+      }
+
       if (existing && existing.length > 0) {
         const id = existing[0]?.id; if(!id) throw new Error("Not found");
         await supabaseRestRequest("SmtpAccount", {
           method: "PATCH",
-          query: new URLSearchParams({ id: `eq.${id}` }).toString(),
+          query: new URLSearchParams({ id: `eq.${id}`, userId: `eq.${userId}` }).toString(),
           body: {
             host: input.host,
             port: input.port,
@@ -3175,7 +3220,7 @@ export async function upsertSmtpAccount(userId: string, input: SmtpAccountRecord
         method: "POST",
         prefer: "return=representation",
         body: {
-          id: input.id || randomUUID(),
+          id: randomUUID(),
           userId,
           host: input.host,
           port: input.port,
@@ -3189,6 +3234,9 @@ export async function upsertSmtpAccount(userId: string, input: SmtpAccountRecord
       });
       return;
     } catch (err) {
+      if (err instanceof Error && err.message === "SMTP inbox not found") {
+        throw err;
+      }
       console.error("Supabase REST upsertSmtpAccount failed:", err instanceof Error ? err.message : err);
     }
   }
@@ -3196,9 +3244,22 @@ export async function upsertSmtpAccount(userId: string, input: SmtpAccountRecord
   // Final fallback: write to local store (development or last resort)
   await updateStore((store) => {
     const now = new Date().toISOString();
-    const existing = store.smtpAccounts.find((entry) =>
-      input.id ? entry.id === input.id : entry.userId === userId && entry.fromEmail === input.fromEmail
-    );
+    if (input.id) {
+      const existing = store.smtpAccounts.find((entry) => entry.id === input.id && entry.userId === userId);
+      if (!existing) {
+        throw new Error("SMTP inbox not found");
+      }
+      existing.host = input.host;
+      existing.port = input.port;
+      existing.username = input.username;
+      existing.encryptedPassword = input.encryptedPassword;
+      existing.fromEmail = input.fromEmail;
+      existing.secure = input.secure;
+      existing.updatedAt = now;
+      return;
+    }
+
+    const existing = store.smtpAccounts.find((entry) => entry.userId === userId && entry.fromEmail === input.fromEmail);
     if (existing) {
       existing.host = input.host;
       existing.port = input.port;
@@ -3211,7 +3272,7 @@ export async function upsertSmtpAccount(userId: string, input: SmtpAccountRecord
     }
 
     store.smtpAccounts.push({
-      id: input.id || randomUUID(),
+      id: randomUUID(),
       userId,
       host: input.host,
       port: input.port,

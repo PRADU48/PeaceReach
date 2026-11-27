@@ -151,12 +151,14 @@ export async function launchCampaignQueue(userId: string, campaignId: string) {
       throw new Error("Campaign has no recipients");
     }
 
-    const eligibleRecipients = [];
-    for (const recipient of campaign.recipients) {
-      if (!(await enforceSuppressionBeforeSend(userId, recipient.email))) {
-        eligibleRecipients.push(recipient);
-      }
-    }
+    const { getSuppressedEmailsSet } = await import("@/lib/deliverability-store");
+    const suppressedSet = await getSuppressedEmailsSet(
+      userId,
+      campaign.recipients.map((r: { email: string }) => r.email)
+    );
+    const eligibleRecipients = campaign.recipients.filter(
+      (recipient: { email: string }) => !suppressedSet.has(recipient.email.trim().toLowerCase())
+    );
 
     if (eligibleRecipients.length === 0) {
       throw new Error("All recipients are on the suppression list");
@@ -294,10 +296,13 @@ export async function launchCampaignQueue(userId: string, campaignId: string) {
       );
 
       const nowIso = new Date().toISOString();
-      for (const job of jobs) {
-        await client.query(
-          'INSERT INTO "EmailJob" (id, "userId", "campaignId", "recipientId", step, "subjectSnapshot", "messageSnapshot", "sendAt", status, attempts, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)',
-          [
+      const INSERT_CHUNK_SIZE = 500;
+      for (let offset = 0; offset < jobs.length; offset += INSERT_CHUNK_SIZE) {
+        const chunk = jobs.slice(offset, offset + INSERT_CHUNK_SIZE);
+        const values: unknown[] = [];
+        const placeholders = chunk.map((job, idx) => {
+          const base = idx * 12;
+          values.push(
             randomUUID(),
             job.userId,
             job.campaignId,
@@ -310,7 +315,13 @@ export async function launchCampaignQueue(userId: string, campaignId: string) {
             job.attempts,
             nowIso,
             nowIso
-          ]
+          );
+          return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10}, $${base + 11}, $${base + 12})`;
+        });
+
+        await client.query(
+          `INSERT INTO "EmailJob" (id, "userId", "campaignId", "recipientId", step, "subjectSnapshot", "messageSnapshot", "sendAt", status, attempts, "createdAt", "updatedAt") VALUES ${placeholders.join(", ")}`,
+          values
         );
       }
 
@@ -457,6 +468,11 @@ async function claimPendingJobsAtomic(maxJobs: number, userId?: string) {
             AND "sendAt" <= NOW()
             AND "userId" = ${userId}
             AND NOT EXISTS (
+              SELECT 1 FROM "EmailJob" ej_proc
+              WHERE ej_proc."userId" = ${userId}
+                AND ej_proc.status = 'PROCESSING'
+            )
+            AND NOT EXISTS (
               SELECT 1 FROM "EmailLog"
               WHERE "userId" = ${userId}
                 AND "createdAt" >= NOW() - INTERVAL '40 seconds'
@@ -482,6 +498,10 @@ async function claimPendingJobsAtomic(maxJobs: number, userId?: string) {
             WHERE status = 'PENDING'
               AND "sendAt" <= NOW()
               AND "userId" NOT IN (
+                SELECT DISTINCT "userId" FROM "EmailJob"
+                WHERE status = 'PROCESSING'
+              )
+              AND "userId" NOT IN (
                 SELECT DISTINCT "userId" FROM "EmailLog"
                 WHERE "createdAt" >= NOW() - INTERVAL '40 seconds'
               )
@@ -498,14 +518,17 @@ async function claimPendingJobsAtomic(maxJobs: number, userId?: string) {
   }
 }
 
-async function releaseClaimedJob(jobId: string, reason: string) {
-  await dbClient.emailJob.update({
-    where: { id: jobId },
-    data: {
-      status: "PENDING",
-      error: reason
-    }
-  });
+async function releaseClaimedJob(jobId: string, reason: string, deferMinutes = 15) {
+  const nextSendAt = new Date(Date.now() + deferMinutes * 60 * 1000);
+  await dbClient.$queryRaw`
+    UPDATE "EmailJob"
+    SET status = 'PENDING',
+        "sendAt" = ${nextSendAt},
+        attempts = GREATEST(0, attempts - 1),
+        error = ${reason},
+        "updatedAt" = NOW()
+    WHERE id = ${jobId}
+  `;
 }
 
 async function persistJobOutcome(
@@ -796,31 +819,37 @@ async function processDueQueueFromPrimaryDb(maxJobs: number, userId?: string, le
     }
 
     const limitsByUser = new Map<string, PlanUsageLimits>();
-    for (let index = 0; index < uniqueUserIds.length; index += 1) {
-      const _user = users[index];
-      const userId = uniqueUserIds[index];
+    const entitlementByUser = new Map<string, Awaited<ReturnType<typeof resolveEntitlement>>>();
+    const complianceByUser = new Map<string, Awaited<ReturnType<typeof getComplianceProfile>>>();
+    const ageDaysByUser = new Map<string, number>();
+    const pauseByUser = new Map<string, Awaited<ReturnType<typeof assertCampaignsNotPaused>>>();
 
-      const entitlement = await resolveEntitlement(userId);
+    const entitlements = await Promise.all(uniqueUserIds.map((uid) => resolveEntitlement(uid)));
+    for (let index = 0; index < uniqueUserIds.length; index += 1) {
+      const uid = uniqueUserIds[index] as string;
+      const entitlement = entitlements[index]!;
+      entitlementByUser.set(uid, entitlement);
       if (!entitlement.hasAccess) {
         continue;
       }
 
       const plan = getPlanById(entitlement.planId);
       if (plan) {
-        limitsByUser.set(userId as string, getPlanUsageLimits(plan));
+        limitsByUser.set(uid, getPlanUsageLimits(plan));
       }
     }
 
+    const activeLeaseKey = userId ? `queue_worker_user_${userId}` : GLOBAL_QUEUE_WORKER_KEY;
     let sent = 0;
     let failed = 0;
     const completedCampaigns = new Set<string>();
 
     await Promise.all(dueJobs.map(async (job) => {
       if (leaseHolderId) {
-        await heartbeatQueueWorkerLease(GLOBAL_QUEUE_WORKER_KEY, leaseHolderId, QUEUE_WORKER_LEASE_MS);
+        await heartbeatQueueWorkerLease(activeLeaseKey, leaseHolderId, QUEUE_WORKER_LEASE_MS);
       }
 
-      const entitlement = await resolveEntitlement(job.userId);
+      const entitlement = entitlementByUser.get(job.userId) ?? (await resolveEntitlement(job.userId));
       if (!entitlement.hasAccess) {
         await dbClient.emailJob.update({
           where: { id: job.id },
@@ -875,8 +904,16 @@ async function processDueQueueFromPrimaryDb(maxJobs: number, userId?: string, le
         return;
       }
 
-      const complianceProfile = await getComplianceProfile(job.userId);
-      const accountAgeDays = await getUserAccountAgeDays(job.userId);
+      let complianceProfile = complianceByUser.get(job.userId);
+      if (complianceProfile === undefined) {
+        complianceProfile = await getComplianceProfile(job.userId);
+        complianceByUser.set(job.userId, complianceProfile);
+      }
+      let accountAgeDays = ageDaysByUser.get(job.userId);
+      if (accountAgeDays === undefined) {
+        accountAgeDays = await getUserAccountAgeDays(job.userId);
+        ageDaysByUser.set(job.userId, accountAgeDays);
+      }
       const trialLimit = user ? getTrialSendLimit(user) : null;
       const effectiveDailyCap = getEffectiveDailyCap(
         userLimits.dailyLimit,
@@ -903,7 +940,11 @@ async function processDueQueueFromPrimaryDb(maxJobs: number, userId?: string, le
         return;
       }
 
-      const pauseCheck = await assertCampaignsNotPaused(job.userId);
+      let pauseCheck = pauseByUser.get(job.userId);
+      if (pauseCheck === undefined) {
+        pauseCheck = await assertCampaignsNotPaused(job.userId);
+        pauseByUser.set(job.userId, pauseCheck);
+      }
       if (pauseCheck.blocked) {
         await releaseClaimedJob(job.id, pauseCheck.reason || "Campaigns paused for deliverability");
         return;
@@ -995,5 +1036,33 @@ export async function processDueQueueForUser(userId: string, maxJobs = 3) {
     return processDueQueueLocal(boundedJobs);
   }
 
-  return processDueQueueFromPrimaryDb(boundedJobs, userId);
+  const workerKey = `queue_worker_user_${userId}`;
+  const lease = await acquireQueueWorkerLease({
+    workerKey,
+    ttlMs: QUEUE_WORKER_LEASE_MS,
+    metadata: {
+      userId,
+      maxJobs: boundedJobs
+    }
+  });
+
+  if (!lease.acquired) {
+    await recordMetric({
+      category: "queue",
+      name: "worker.user_skipped_locked",
+      tags: { worker: workerKey }
+    });
+    return {
+      processed: 0,
+      sent: 0,
+      failed: 0,
+      skipped: "lease_locked" as const
+    };
+  }
+
+  try {
+    return await processDueQueueFromPrimaryDb(boundedJobs, userId, lease.holderId);
+  } finally {
+    await releaseQueueWorkerLease(workerKey, lease.holderId);
+  }
 }

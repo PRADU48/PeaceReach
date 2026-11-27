@@ -1,15 +1,5 @@
-import Link from "next/link";
 import { requireAdminPageUser } from "@/lib/admin-access";
-
-const NAV_ITEMS = [
-  { href: "/admin/overview", label: "Overview" },
-  { href: "/admin/system", label: "System Controls" },
-  { href: "/admin/queue", label: "Queue Operations" },
-  { href: "/admin/billing", label: "Billing & Subscriptions" },
-  { href: "/admin/cron", label: "Cron Jobs" },
-  { href: "/admin/compliance", label: "Compliance & Risk" },
-  { href: "/admin/audit", label: "Audit Logs" }
-];
+import { AdminNav } from "@/components/admin-nav";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdminPageUser();
@@ -33,29 +23,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </header>
 
       {/* Admin Tab Navigation */}
-      <nav
-        className="card"
-        style={{
-          padding: "10px 14px",
-          marginBottom: 24,
-          background: "var(--surface)",
-          display: "flex",
-          gap: 8,
-          flexWrap: "wrap"
-        }}
-        aria-label="Admin sections"
-      >
-        {NAV_ITEMS.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="ghost-button"
-            style={{ fontSize: "0.85rem", padding: "6px 14px" }}
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
+      <AdminNav />
 
       {children}
     </main>

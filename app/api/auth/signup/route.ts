@@ -27,7 +27,7 @@ import { recordMetric } from "@/lib/telemetry";
 import { getSignupAvailability } from "@/lib/system-config";
 import { rejectOversizedPayload } from "@/lib/request-guards";
 import { verifySignupProtection } from "@/lib/signup-protection";
-import { getDatabaseRuntimeStatus, pool } from "@/lib/db";
+import { pool } from "@/lib/db";
 import { isDatabaseUnavailable } from "@/lib/shared-persistence";
 import { isTimezoneValidationError } from "@/lib/timezone";
 import { requestBetaAccessV2, hasBetaOverride } from "@/lib/beta-access";
@@ -302,8 +302,7 @@ const POSTHandler = async function POST(request: Request) {
     });
     const response = NextResponse.json(
       {
-        error: message,
-        dbRuntime: getDatabaseRuntimeStatus()
+        error: "Signup failed. Please try again."
       },
       { status: 500, headers: buildSecurityHeaders(request) }
     );

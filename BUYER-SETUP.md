@@ -59,7 +59,7 @@ The application uses PostgreSQL (Supabase) with Row Level Security (RLS).
    - `Project URL` -> `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_URL`
    - `anon / public` key -> `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
    - `service_role` key -> `SUPABASE_SERVICE_ROLE_KEY` (server-only, never expose to client).
-4. Apply all **49 migrations** in `supabase/migrations/` (including `20260706_enable_rls_all_server_tables.sql`):
+4. Apply all **50 migrations** in `supabase/migrations/` (including `20260706_enable_rls_all_server_tables.sql` and `20260707_email_events_provider_event_id_unique.sql`):
    ```bash
    npx supabase link --project-ref your-project-ref
    npx supabase db push
@@ -126,11 +126,11 @@ Set `DISPATCH_WORKER_URL` in your Next.js `.env` to the deployed `workers.dev` (
 ## 7. Vercel Deployment & Cron Scheduling
 
 1. Import the repository into Vercel and set all production environment variables (including `CRON_SECRET`, `ADMIN_EMAILS`, and `LEGAL_SUPPORT_EMAIL`).
-2. `vercel.json` schedules the 4 internal maintenance endpoints daily (compatible with Vercel Hobby & Pro):
+2. `vercel.json` schedules the 3 internal maintenance endpoints daily (compatible with Vercel Hobby & Pro):
    - `/api/cron/webhooks` (`0 1 * * *`)
    - `/api/cron/queue-recovery` (`15 1 * * *`)
    - `/api/cron/billing` (`30 1 * * *`)
-   - `/api/cron/warmup` (`45 1 * * *`)
+   - *(Note: Mailbox warmup ramp-up is enforced inline during campaign dispatch; `/api/cron/warmup` is retired.)*
 3. Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` to these endpoints. On Vercel Pro or an external scheduler (e.g., cron-job.org), you may increase `/api/cron/webhooks` and `/api/cron/queue-recovery` to every 5–15 minutes.
 
 ---

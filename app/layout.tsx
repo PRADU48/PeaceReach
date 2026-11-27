@@ -1,6 +1,7 @@
  
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./styles/landing.css";
 import { SiteFooter } from "@/components/site-footer";
 import { cn } from "@/lib/utils";
 import { ConsentProvider } from "@/components/consent-provider";
@@ -166,7 +167,7 @@ export default async function RootLayout({
         <a href="#main-content" className="skip-to-content">Skip to content</a>
         <ConsentProvider>
           <ErrorBoundary>
-            <div id="main-content">
+            <div className="app-root-wrapper">
               {children}
             </div>
           </ErrorBoundary>

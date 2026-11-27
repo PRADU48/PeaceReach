@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Image from "next/image";
 import { logger } from "@/lib/logger";
 
 export default function GlobalError({
@@ -27,8 +28,7 @@ export default function GlobalError({
         <main className="app-shell not-found-shell">
           <section className="not-found-card" role="alert">
             <div className="not-found-mark-wrap" aria-hidden="true" style={{ display: "flex", justifyContent: "center", marginBottom: "1.5rem" }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img className="not-found-mark" src="/pacereach-symbol.svg" alt="PaceReach Logo" width={80} height={80} />
+              <Image className="not-found-mark" src="/pacereach-symbol.svg" alt="PaceReach Logo" width={80} height={80} />
             </div>
 
             <p className="landing-kicker not-found-code">FATAL ERROR</p>

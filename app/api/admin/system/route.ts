@@ -25,7 +25,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const access = await requireAdminForRoute();
+  const access = await requireAdminForRoute(request);
   if (!access.ok) return access.response;
 
   const parsed = await parseJsonBody(request, systemUpdateSchema);

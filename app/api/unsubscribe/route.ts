@@ -7,6 +7,15 @@ const querySchema = z.object({
   token: z.string().min(8)
 });
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function unsubscribeHtml(message: string, success: boolean) {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -53,7 +62,7 @@ const GETHandler = async function GET(request: Request) {
   }
 
   return new NextResponse(
-    unsubscribeHtml(`You have been unsubscribed (${result.email}). You will not receive further emails from this sender via PaceReach.`, true),
+    unsubscribeHtml(`You have been unsubscribed (${escapeHtml(result.email)}). You will not receive further emails from this sender via PaceReach.`, true),
     { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } }
   );
 }

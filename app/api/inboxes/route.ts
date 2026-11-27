@@ -3,8 +3,9 @@ import { z } from "zod";
 // SMTP Management: Configure and manage email accounts
 import { NextResponse } from "next/server";
 import { requireApiAccess } from "@/lib/api-access";
-import { encryptValue, decryptValue } from "@/lib/crypto";
+import { decryptValue, encryptValue } from "@/lib/crypto";
 import { verifySmtpConnection } from "@/lib/mailer";
+import { ALLOWED_SMTP_PORTS, validateAndResolveSmtpTarget } from "@/lib/smtp-security";
 import { deleteSmtpAccountForUser, listSmtpAccountsByUserId, saveSmtpAccount } from "@/lib/smtp-store";
 import { getPlanById, getPlanUsageLimits } from "@/lib/plan-limits";
 import { enforceCsrfProtection } from "@/lib/security";
@@ -152,9 +153,13 @@ const POSTHandler = async function POST(request: Request) {
         (!data.id || account.id !== data.id)
     );
 
-    // If duplicate is an auto-seeded mock mailbox or an existing mailbox with this email, allow updating it
+    // Verify explicit ID belongs to the authenticated user (prevent cross-tenant IDOR)
     const targetAccountId = data.id || (duplicate ? duplicate.id : undefined);
     const editingAccount = targetAccountId ? existingAccounts.find((account) => account.id === targetAccountId) : null;
+
+    if (data.id && !editingAccount) {
+      return NextResponse.json({ error: "SMTP inbox not found." }, { status: 404 });
+    }
 
     if (duplicate && !targetAccountId) {
       return NextResponse.json({ error: "This inbox is already connected." }, { status: 400 });
@@ -186,6 +191,20 @@ const POSTHandler = async function POST(request: Request) {
       identity.host !== "pacereach-resend" &&
       identity.host !== "resend"
     ) {
+      if (!ALLOWED_SMTP_PORTS.has(data.port)) {
+        return NextResponse.json(
+          { error: "Unsupported SMTP port. Allowed ports: 25, 465, 587, 2525." },
+          { status: 400 }
+        );
+      }
+
+      try {
+        await validateAndResolveSmtpTarget(identity.host, data.port);
+      } catch (validationError) {
+        const reason = validationError instanceof Error ? validationError.message : "Invalid SMTP host.";
+        return NextResponse.json({ error: reason }, { status: 400 });
+      }
+
       try {
         await verifySmtpConnection({
           host: identity.host,
@@ -196,9 +215,8 @@ const POSTHandler = async function POST(request: Request) {
         });
       } catch (error) {
         console.error("[SMTP Error] Verification failed:", error);
-        const message = error instanceof Error ? error.message : "SMTP verification failed";
         return NextResponse.json(
-          { error: `Unable to verify SMTP settings: ${message}` },
+          { error: "Unable to verify SMTP settings. Please check your host, port, and credentials." },
           { status: 400 }
         );
       }

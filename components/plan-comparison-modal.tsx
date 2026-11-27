@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { getSelfServePlans } from "@/lib/plan-availability";
 import { formatPlanPrice } from "@/lib/plans";
+import { useDialogAccessibility } from "@/lib/use-dialog-accessibility";
 import Link from "next/link";
 
 export function PlanComparisonModal({
@@ -16,21 +17,15 @@ export function PlanComparisonModal({
 }) {
   const plans = useMemo(() => getSelfServePlans(), []);
   const [billing, setBilling] = useState<"monthly" | "yearly">("monthly");
+  const dialogRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  useDialogAccessibility(open, onClose, dialogRef);
 
   if (!open) return null;
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Compare plans" onClick={onClose}>
-      <section className="card modal-panel" onClick={(event) => event.stopPropagation()}>
+    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+      <section ref={dialogRef} tabIndex={-1} className="card modal-panel" role="dialog" aria-modal="true" aria-label="Compare plans" onClick={(event) => event.stopPropagation()}>
         <div className="link-row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
           <h2>Compare plans</h2>
           <button type="button" className="ghost-button" onClick={onClose}>

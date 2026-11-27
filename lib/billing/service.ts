@@ -308,7 +308,11 @@ export async function enqueueWebhookEvent(input: {
 
 export async function processWebhookQueue(opts?: { limit?: number }) {
   const { applySubscriptionTransition } = await import("./state-machine");
-  const limit = Math.max(1, Math.min(opts?.limit ?? FREE_TIER_LIMITS.WEBHOOK_PUMP_LIMIT, FREE_TIER_LIMITS.WEBHOOK_PUMP_LIMIT));
+  const requestedLimit = opts?.limit ?? FREE_TIER_LIMITS.WEBHOOK_PUMP_LIMIT;
+  if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) {
+    throw new Error("WEBHOOK_PUMP_LIMIT must be an integer between 1 and 100");
+  }
+  const limit = requestedLimit;
   const toggles = await getOperationalToggles();
   if (toggles.queueProcessingPaused) {
     return { processed: 0, skipped: "queue_paused" as const };
@@ -782,6 +786,8 @@ export async function runBillingReconciliation(opts?: { limit?: number }) {
     SELECT id, "providerSubscriptionId", status, "providerPlanId", "currentPeriodEnd", "cancelAtPeriodEnd", "currentPlanId", "subscriptionMode", "manualEntitlementExpiresAt", "cancelEffectiveAt"
     FROM "BillingSubscription"
     WHERE "providerSubscriptionId" IS NOT NULL
+      AND status IN ('ACTIVE', 'PENDING', 'PAST_DUE')
+    ORDER BY "updatedAt" ASC
     LIMIT ${limit}
   `;
   const legacySubs = await dbClient.$queryRaw`
@@ -789,6 +795,8 @@ export async function runBillingReconciliation(opts?: { limit?: number }) {
     FROM "BillingSubscription"
     WHERE ("providerSubscriptionId" IS NULL OR "subscriptionMode" IN ('legacy_local_only', 'manual_prepaid'))
       AND "currentPlanId" IS NOT NULL
+      AND status IN ('ACTIVE', 'PENDING', 'PAST_DUE')
+    ORDER BY "updatedAt" ASC
     LIMIT ${limit}
   `;
   

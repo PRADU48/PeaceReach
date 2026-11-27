@@ -31,8 +31,14 @@ jobs:
       - name: Run TypeScript typecheck
         run: npm run typecheck
 
+      - name: Run Cloudflare Worker TypeScript typecheck
+        run: cd cloudflare-worker && npm ci && npm run typecheck
+
       - name: Run ESLint
         run: npm run lint
+
+      - name: Run production dependency security audit
+        run: npm run audit:deps
 
       - name: Run billing tests
         run: npm run test:billing
@@ -48,6 +54,15 @@ jobs:
 
       - name: Run hardening regression tests
         run: npm run test:hardening
+
+      - name: Run buyer-readiness regression tests
+        run: npm run test:buyer-readiness
+
+      - name: Run security hardening regression tests
+        run: npx tsx --test scripts/test-security-hardening.ts
+
+      - name: Run queue and billing reliability regression tests
+        run: npx tsx --test scripts/test-queue-billing-reliability.ts
 
       - name: Run production Next.js build
         run: npm run build

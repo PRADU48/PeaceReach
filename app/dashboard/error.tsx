@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Image from "next/image";
 import { logger } from "@/lib/logger";
 
 export default function DashboardError({
@@ -25,8 +26,7 @@ export default function DashboardError({
     <div style={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "50vh", padding: "2rem" }}>
       <section className="not-found-card" role="alert" style={{ width: "100%", maxWidth: "500px" }}>
         <div className="not-found-mark-wrap" aria-hidden="true" style={{ display: "flex", justifyContent: "center", marginBottom: "1rem" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="not-found-mark" src="/pacereach-symbol.svg" alt="PaceReach Logo" width={64} height={64} />
+          <Image className="not-found-mark" src="/pacereach-symbol.svg" alt="PaceReach Logo" width={64} height={64} />
         </div>
 
         <p className="landing-kicker not-found-code">DASHBOARD ERROR</p>

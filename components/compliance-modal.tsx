@@ -1,7 +1,9 @@
 "use client";
 
+import { useRef } from "react";
 import Link from "next/link";
 import type { ComplianceOverview } from "@/lib/compliance";
+import { useDialogAccessibility } from "@/lib/use-dialog-accessibility";
 
 export function ComplianceModal({
   compliance,
@@ -10,14 +12,20 @@ export function ComplianceModal({
   compliance: ComplianceOverview;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogAccessibility(true, onClose, dialogRef);
+
   return (
-    <div className="compliance-modal-backdrop" role="presentation">
+    <div className="compliance-modal-backdrop" role="presentation" onClick={onClose}>
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="compliance-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="compliance-modal-title"
         aria-describedby="compliance-modal-copy"
+        onClick={(event) => event.stopPropagation()}
       >
         <p className="eyebrow">Account review</p>
         <h2 id="compliance-modal-title">{compliance.headline}</h2>

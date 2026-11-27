@@ -140,11 +140,11 @@ const PricingCards = React.memo(function PricingCards({
       setPurchaseError(PAYMENTS_DISABLED_ERROR.message);
       return;
     }
-    if (isPurchasing) return;
+    if (!authChecked || isPurchasing) return;
     try {
       setPurchaseError(null);
       setSuccessMessage(null);
-      if (authChecked && !isAuthenticated) {
+      if (!isAuthenticated) {
         router.push(buildLoginRedirect(planId));
         return;
       }
@@ -183,9 +183,9 @@ const PricingCards = React.memo(function PricingCards({
         setTimeout(() => {
           setIsPurchasing(false);
           if (data.redirectUrl) {
-            window.location.href = data.redirectUrl;
+            router.push(data.redirectUrl);
           } else {
-            window.location.href = "/dashboard";
+            router.push("/dashboard");
           }
         }, 1500);
         return;
@@ -193,7 +193,7 @@ const PricingCards = React.memo(function PricingCards({
 
       if (data.redirectUrl) {
         setIsPurchasing(false);
-        window.location.href = data.redirectUrl;
+        router.push(data.redirectUrl);
         return;
       }
 
@@ -223,9 +223,9 @@ const PricingCards = React.memo(function PricingCards({
               }
             });
             if (verifyJson.redirectUrl) {
-              window.location.href = verifyJson.redirectUrl;
+              router.push(verifyJson.redirectUrl);
             } else {
-              window.location.href = "/dashboard";
+              router.push("/dashboard");
             }
           } catch (err: unknown) {
             const error = err instanceof Error ? err : new Error("Payment verification failed");
@@ -417,9 +417,11 @@ const PricingCards = React.memo(function PricingCards({
                   type="button"
                   className={isStarter ? "pricing-btn-primary" : "pricing-btn-secondary"}
                   onClick={() => handleBuy(plan.id)}
-                  disabled={checkoutState.disableCheckoutButton}
+                  disabled={!authChecked || checkoutState.disableCheckoutButton}
                 >
-                  {authChecked && !isAuthenticated
+                  {!authChecked
+                    ? "Checking session..."
+                    : !isAuthenticated
                     ? `Log in to select ${plan.name}`
                     : userPlanId === plan.id
                     ? "Current Active Plan"

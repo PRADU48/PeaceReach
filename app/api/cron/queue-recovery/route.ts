@@ -7,6 +7,7 @@ import { isDatabaseConfigured } from "@/lib/shared-persistence";
 import { recoverEmailQueueJobs } from "@/lib/queue-recovery";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 10; // INTERNAL-ONLY: Vercel Free limits (10s)
 
 export async function GET(request: Request) {
   const startTime = Date.now();

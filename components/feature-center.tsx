@@ -98,6 +98,7 @@ function formatDate(value: string) {
 }
 
 function ModuleLock({ title, planName }: { title: string; planName: string }) {
+  const router = useRouter();
   return (
     <section
       className="card"
@@ -132,7 +133,7 @@ function ModuleLock({ title, planName }: { title: string; planName: string }) {
           type="button"
           className="ghost-button"
           style={{ fontSize: "0.82rem", borderColor: "var(--primary)", color: "var(--primary)", width: "100%", justifyContent: "center" }}
-          onClick={() => (window.location.href = "/payments")}
+          onClick={() => router.push("/payments")}
         >
           Unlock Module with Starter ($19/mo) →
         </button>
@@ -144,9 +145,12 @@ function ModuleLock({ title, planName }: { title: string; planName: string }) {
 export function FeatureCenter({ plan, data }: FeatureCenterProps) {
   const router = useRouter();
   const [feedback, setFeedback] = useState<string>("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   async function submit(payload: Record<string, unknown>) {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     setFeedback("");
 
     try {
@@ -173,6 +177,8 @@ export function FeatureCenter({ plan, data }: FeatureCenterProps) {
       });
     } catch {
       setFeedback("Network error — please check your connection and try again.");
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -456,7 +462,7 @@ export function FeatureCenter({ plan, data }: FeatureCenterProps) {
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginTop: 6 }}>
-              <button className="primary-button" type="submit" disabled={isPending}>
+              <button className="primary-button" type="submit" disabled={isSubmitting || isPending}>
                 {isPending ? "Saving Workspace..." : "Save Workspace Settings"}
               </button>
               {data.workspace.teamWorkspace && (
@@ -557,7 +563,7 @@ export function FeatureCenter({ plan, data }: FeatureCenterProps) {
               </div>
             </div>
 
-            <button className="primary-button" type="submit" disabled={isPending} style={{ alignSelf: "start" }}>
+            <button className="primary-button" type="submit" disabled={isSubmitting || isPending} style={{ alignSelf: "start" }}>
               {isPending ? "Creating Experiment..." : "Save Experiment"}
             </button>
           </form>
@@ -653,7 +659,7 @@ export function FeatureCenter({ plan, data }: FeatureCenterProps) {
               </div>
             </div>
 
-            <button className="primary-button" type="submit" disabled={isPending} style={{ alignSelf: "start" }}>
+            <button className="primary-button" type="submit" disabled={isSubmitting || isPending} style={{ alignSelf: "start" }}>
               {isPending ? "Saving Rule..." : "Add Automation Rule"}
             </button>
           </form>
@@ -722,7 +728,7 @@ export function FeatureCenter({ plan, data }: FeatureCenterProps) {
             >
               <div style={{ display: "flex", gap: 10 }}>
                 <input name="name" placeholder="Token label (e.g. Zapier / CRM sync)" required style={{ flex: 1 }} />
-                <button className="primary-button" type="submit" disabled={isPending} style={{ flexShrink: 0 }}>
+                <button className="primary-button" type="submit" disabled={isSubmitting || isPending} style={{ flexShrink: 0 }}>
                   Generate
                 </button>
               </div>
@@ -791,7 +797,7 @@ export function FeatureCenter({ plan, data }: FeatureCenterProps) {
                   <option value="paused">Paused</option>
                 </select>
               </div>
-              <button className="primary-button" type="submit" disabled={isPending} style={{ alignSelf: "start" }}>
+              <button className="primary-button" type="submit" disabled={isSubmitting || isPending} style={{ alignSelf: "start" }}>
                 Add Webhook
               </button>
             </form>
@@ -887,7 +893,7 @@ export function FeatureCenter({ plan, data }: FeatureCenterProps) {
               <textarea id="repSummary" name="summary" rows={3} placeholder="Key deliverability milestones and meeting conversion notes..." required />
             </div>
 
-            <button className="primary-button" type="submit" disabled={isPending} style={{ alignSelf: "start" }}>
+            <button className="primary-button" type="submit" disabled={isSubmitting || isPending} style={{ alignSelf: "start" }}>
               {isPending ? "Generating Draft..." : "Generate Report Draft"}
             </button>
           </form>

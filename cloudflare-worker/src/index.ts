@@ -355,12 +355,60 @@ async function processJobs(env: Env, jobs: EmailJob[], requestOrigin: string) {
   let sent = 0;
   let failed = 0;
 
+  // Per-batch caches to eliminate redundant REST round trips for shared workspace/account/step rows.
+  const betaCache = new Map<string, any>();
+  const emailAccountCache = new Map<string, any>();
+  const providerAccountCache = new Map<string, any>();
+  const stepCache = new Map<string, any>();
+
   for (const job of jobs) {
     let planType = "lite";
     let creds: any = null;
     try {
-      const betaAccess = (await supabaseQuery(env, "beta_access", `workspace_id=eq.${job.workspace_id}&status=eq.accepted&select=plan_type,expires_at,source,revoked_at`)) as any[];
-      const betaRecord = betaAccess?.[0];
+      const [betaRecord, emailAccount, contact, step] = await Promise.all([
+        (async () => {
+          if (betaCache.has(job.workspace_id)) return betaCache.get(job.workspace_id);
+          const rows = (await supabaseQuery(
+            env,
+            "beta_access",
+            `workspace_id=eq.${job.workspace_id}&status=eq.accepted&select=plan_type,expires_at,source,revoked_at&limit=1`
+          )) as any[];
+          const rec = rows?.[0] ?? null;
+          betaCache.set(job.workspace_id, rec);
+          return rec;
+        })(),
+        (async () => {
+          if (emailAccountCache.has(job.email_account_id)) return emailAccountCache.get(job.email_account_id);
+          const rows = (await supabaseQuery(
+            env,
+            "email_accounts",
+            `id=eq.${job.email_account_id}&select=id,email,provider_account_id&limit=1`
+          )) as any[];
+          const rec = rows?.[0] ?? null;
+          emailAccountCache.set(job.email_account_id, rec);
+          return rec;
+        })(),
+        (async () => {
+          const rows = (await supabaseQuery(
+            env,
+            "contacts",
+            `id=eq.${job.contact_id}&select=id,email,first_name,last_name,company&limit=1`
+          )) as any[];
+          return rows?.[0] ?? null;
+        })(),
+        (async () => {
+          if (stepCache.has(job.campaign_step_id)) return stepCache.get(job.campaign_step_id);
+          const rows = (await supabaseQuery(
+            env,
+            "campaign_steps",
+            `id=eq.${job.campaign_step_id}&select=id,subject,body&limit=1`
+          )) as any[];
+          const rec = rows?.[0] ?? null;
+          stepCache.set(job.campaign_step_id, rec);
+          return rec;
+        })()
+      ]);
+
       planType = betaRecord?.plan_type || "lite";
       if (betaRecord) {
         if (betaRecord.revoked_at) {
@@ -374,23 +422,21 @@ async function processJobs(env: Env, jobs: EmailJob[], requestOrigin: string) {
         }
       }
 
-      const [emailAccounts] = (await Promise.all([
-        supabaseQuery(env, "email_accounts", `id=eq.${job.email_account_id}&select=*`)
-      ])) as [any[]];
-
-      const emailAccount = emailAccounts?.[0];
       if (!emailAccount) throw new Error("email account not found");
 
-      const providerAccounts = (await supabaseQuery(env, "provider_accounts", `id=eq.${emailAccount.provider_account_id}&select=*`)) as any[];
-      const providerAccount = providerAccounts?.[0];
+      let providerAccount = providerAccountCache.get(emailAccount.provider_account_id);
+      if (providerAccount === undefined) {
+        const providerAccounts = (await supabaseQuery(
+          env,
+          "provider_accounts",
+          `id=eq.${emailAccount.provider_account_id}&select=id,provider,credentials&limit=1`
+        )) as any[];
+        providerAccount = providerAccounts?.[0] ?? null;
+        providerAccountCache.set(emailAccount.provider_account_id, providerAccount);
+      }
       if (!providerAccount) throw new Error("provider account not found");
 
-      const contacts = (await supabaseQuery(env, "contacts", `id=eq.${job.contact_id}&select=*`)) as any[];
-      const contact = contacts?.[0];
       if (!contact) throw new Error("contact not found");
-
-      const steps = (await supabaseQuery(env, "campaign_steps", `id=eq.${job.campaign_step_id}&select=*`)) as any[];
-      const step = steps?.[0];
       if (!step) throw new Error("campaign step not found");
 
       const personalizedSubject = personalizeTemplate(step.subject || "", contact);
@@ -429,13 +475,13 @@ async function processJobs(env: Env, jobs: EmailJob[], requestOrigin: string) {
       if (providerAccount.provider !== "resend" && providerAccount.provider !== "smtp") {
         throw new Error(`unsupported provider: ${providerAccount.provider}`);
       }
-      if (providerAccount.provider === "smtp" && (!creds || !creds.host || !creds.port || !creds.username)) {
+      if (providerAccount.provider === "smtp" && (!creds || !creds.host || !creds.port || !creds.username || !creds.encryptedPassword)) {
         throw new Error("incomplete smtp provider credentials");
       }
 
       const isResend = providerAccount.provider === "resend";
       if (isResend) {
-        const errorMsg = "This sending method is currently unavailable. Please connect Gmail.";
+        const errorMsg = "This sending method is currently unavailable. Please connect Gmail or Custom SMTP.";
         await supabaseUpdate(env, "email_jobs", job.id, {
           status: "failed",
           locked_at: null,
@@ -463,91 +509,38 @@ async function processJobs(env: Env, jobs: EmailJob[], requestOrigin: string) {
         continue;
       }
 
-      const isCustomSmtp = providerAccount.provider === "smtp" && creds?.host !== "gmail" && creds?.host !== "gmail-api";
-      if (isCustomSmtp) {
-        const errorMsg = "Custom SMTP is currently unavailable. Please connect Gmail.";
-        await supabaseUpdate(env, "email_jobs", job.id, {
-          status: "failed",
-          locked_at: null,
-          lock_token: null,
-          error_message: errorMsg,
-          updated_at: new Date().toISOString()
-        });
-        await supabaseInsert(env, "email_events", {
-          id: crypto.randomUUID(),
-          job_id: job.id,
-          campaign_id: job.campaign_id,
-          contact_id: job.contact_id,
-          event_type: "failed",
-          metadata: JSON.stringify({ error: errorMsg, attempt: job.attempt_count }),
-          created_at: new Date().toISOString()
-        });
-        await supabaseRpc(env, "increment_workspace_usage", {
-          p_workspace_id: job.workspace_id,
-          p_plan_type: planType,
-          p_sent_count: 0,
-          p_failed_count: 1,
-          p_skipped_count: 0
-        });
-        failed += 1;
-        continue;
-      }
-
-      let providerMessageId = "";
-      if (providerAccount.provider === "resend") {
-        const apiKey = creds.apiKey || creds.api_key || providerAccount.credentials;
-        if (!apiKey) throw new Error("missing resend key");
-
-        const resendRes = await fetchWithTimeout("https://api.resend.com/emails", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-            "Idempotency-Key": job.id
+      const smtpRes = await fetchWithTimeout(`${getAppUrl(env)}/api/dispatch/send`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.DISPATCH_WORKER_SECRET}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          smtp: {
+            host: String(creds.host),
+            port: Number(creds.port),
+            secure: creds.secure === true || creds.secure === "true",
+            username: String(creds.username),
+            encryptedPassword: String(creds.encryptedPassword),
+            fromEmail: emailAccount.email
           },
-          body: JSON.stringify({
-            from: emailAccount.email,
-            to: contact.email,
-            subject: personalizedSubject,
-            html: emailBodyHtml,
-            headers: {
-              "List-Unsubscribe": `<${unsubscribeUrl}>`,
-              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click"
-            }
-          })
-        });
+          to: contact.email,
+          subject: personalizedSubject,
+          body: emailBodyHtml,
+          unsubscribeUrl,
+          jobId: job.id
+        })
+      });
 
-        if (!resendRes.ok) throw new Error(`Resend API failed: ${resendRes.status}`);
-        const resendData = (await resendRes.json()) as { id?: string };
-        providerMessageId = resendData.id || `resend_${Date.now()}`;
-      } else {
-        const smtpRes = await fetchWithTimeout(`${getAppUrl(env)}/api/dispatch/send`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${env.DISPATCH_WORKER_SECRET}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            smtp: {
-              host: creds.host,
-              port: creds.port,
-              secure: creds.secure,
-              username: creds.username,
-              encryptedPassword: creds.encryptedPassword,
-              fromEmail: emailAccount.email
-            },
-            to: contact.email,
-            subject: personalizedSubject,
-            body: emailBodyHtml,
-            unsubscribeUrl,
-            jobId: job.id
-          })
-        });
-
-        if (!smtpRes.ok) throw new Error(`SMTP dispatch API failed: ${smtpRes.status}`);
-        const smtpData = (await smtpRes.json()) as { messageId?: string };
-        providerMessageId = smtpData.messageId || `smtp_${Date.now()}`;
+      if (!smtpRes.ok) {
+        const errPayload = (await smtpRes.json().catch(() => ({}))) as { permanent?: boolean; error?: string };
+        if (smtpRes.status === 422 || errPayload.permanent) {
+          throw Object.assign(new Error(`SMTP dispatch permanent failure: ${smtpRes.status}`), { permanent: true });
+        }
+        throw new Error(`SMTP dispatch API failed: ${smtpRes.status}`);
       }
+      const smtpData = (await smtpRes.json()) as { messageId?: string };
+      const providerMessageId = smtpData.messageId || `smtp_${Date.now()}`;
 
       await supabaseUpdate(env, "email_jobs", job.id, {
         status: "sent",
@@ -579,7 +572,8 @@ async function processJobs(env: Env, jobs: EmailJob[], requestOrigin: string) {
       sent += 1;
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : "send failed";
-      const nextStatus = job.attempt_count < (job.max_attempts ?? 3) ? "pending" : "failed";
+      const isPermanent = Boolean((error as { permanent?: boolean } | null)?.permanent);
+      const nextStatus = !isPermanent && job.attempt_count < (job.max_attempts ?? 3) ? "pending" : "failed";
       const sanitizedError = errorMessage
         .replace(/re_[a-zA-Z0-9]{24,48}/g, "[REDACTED_KEY]")
         .replace(/key-[a-zA-Z0-9]{32}/g, "[REDACTED_KEY]");
@@ -617,10 +611,24 @@ async function processJobs(env: Env, jobs: EmailJob[], requestOrigin: string) {
   return { dispatched: jobs.length, sent, failed, workerId };
 }
 
-async function handleDispatch(request: Request, env: Env): Promise<Response> {
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function isValidUuid(value: string): boolean {
+  return UUID_PATTERN.test(value.trim());
+}
+
+function verifyBearerSecret(authHeader: string | null, expectedSecret: string | undefined): boolean {
+  const secret = expectedSecret?.trim() ?? "";
+  if (!secret || !authHeader || !authHeader.startsWith("Bearer ")) {
+    return false;
+  }
+  const providedToken = authHeader.slice(7);
+  return timingSafeEqual(toBytes(providedToken), toBytes(secret));
+}
+
+async function _handleDispatch(request: Request, env: Env): Promise<Response> {
   const requestId = request.headers.get("x-request-id") || makeRequestId();
-  const authHeader = request.headers.get("Authorization");
-  if (authHeader !== `Bearer ${env.DISPATCH_WORKER_SECRET}`) {
+  if (!verifyBearerSecret(request.headers.get("Authorization"), env.DISPATCH_WORKER_SECRET)) {
     return workerErrorResponse(requestId, { code: "UNAUTHORIZED", category: "auth", severity: "warning", status: 401, message: "Unauthorized", retryable: false });
   }
 
@@ -648,8 +656,13 @@ async function handleDispatch(request: Request, env: Env): Promise<Response> {
 }
 
 async function handleTrackOpen(eventId: string, env: Env): Promise<Response> {
-  try {
-    const events = (await supabaseQuery(env, "email_events", `id=eq.${eventId}&select=job_id,campaign_id,contact_id`)) as any[];
+  if (isValidUuid(eventId)) {
+    try {
+      const events = (await supabaseQuery(
+        env,
+        "email_events",
+        `id=eq.${encodeURIComponent(eventId.trim())}&select=job_id,campaign_id,contact_id`
+      )) as any[];
     if (events?.[0]) {
       await supabaseInsert(env, "email_events", {
         id: crypto.randomUUID(),
@@ -661,14 +674,15 @@ async function handleTrackOpen(eventId: string, env: Env): Promise<Response> {
         created_at: new Date().toISOString()
       });
     }
-  } catch (error) {
-    await insertWorkerErrorEvent(env, {
-      requestId: makeRequestId(),
-      route: "/track/open",
-      method: "GET",
-      error: normalizeWorkerError(error),
-      rawError: error
-    });
+    } catch (error) {
+      await insertWorkerErrorEvent(env, {
+        requestId: makeRequestId(),
+        route: "/track/open",
+        method: "GET",
+        error: normalizeWorkerError(error),
+        rawError: error
+      });
+    }
   }
 
   return new Response(TRACKING_PIXEL, {
@@ -686,12 +700,16 @@ async function handleTrackClick(token: string, env: Env): Promise<Response> {
   if (!verified.ok) return new Response("Invalid click token", { status: 400 });
 
   const { eventId, url } = verified.payload;
-  if (!eventId || !url || !isSafeRedirectUrl(url, getAppUrl(env))) {
+  if (!eventId || !isValidUuid(eventId) || !url || !isSafeRedirectUrl(url, getAppUrl(env))) {
     return new Response("Invalid click token", { status: 400 });
   }
 
   try {
-    const events = (await supabaseQuery(env, "email_events", `id=eq.${eventId}&select=job_id,campaign_id,contact_id`)) as any[];
+    const events = (await supabaseQuery(
+      env,
+      "email_events",
+      `id=eq.${encodeURIComponent(eventId.trim())}&select=job_id,campaign_id,contact_id`
+    )) as any[];
     if (events?.[0]) {
       await supabaseInsert(env, "email_events", {
         id: crypto.randomUUID(),
@@ -780,9 +798,7 @@ async function handleUnsubscribe(token: string, request: Request, env: Env): Pro
 }
 
 function verifyResendWebhook(request: Request, env: Env) {
-  if (!env.RESEND_WEBHOOK_SECRET) return false;
-  const auth = request.headers.get("authorization");
-  return auth === `Bearer ${env.RESEND_WEBHOOK_SECRET}`;
+  return verifyBearerSecret(request.headers.get("authorization"), env.RESEND_WEBHOOK_SECRET);
 }
 
 async function handleWebhook(provider: string, request: Request, env: Env): Promise<Response> {
@@ -810,7 +826,7 @@ async function handleWebhook(provider: string, request: Request, env: Env): Prom
   const existing = (await supabaseQuery(
     env,
     "email_events",
-    `provider_message_id=eq.${providerMessageId}&event_type=eq.webhook_${encodeURIComponent(providerEventId)}&select=id&limit=1`
+    `provider_message_id=eq.${encodeURIComponent(providerMessageId)}&event_type=eq.webhook_${encodeURIComponent(providerEventId)}&select=id&limit=1`
   )) as any[];
 
   if (existing.length > 0) {
@@ -820,7 +836,7 @@ async function handleWebhook(provider: string, request: Request, env: Env): Prom
   const jobs = (await supabaseQuery(
     env,
     "email_jobs",
-    `provider_message_id=eq.${providerMessageId}&select=id,workspace_id,campaign_id,contact_id&limit=1`
+    `provider_message_id=eq.${encodeURIComponent(providerMessageId)}&select=id,workspace_id,campaign_id,contact_id&limit=1`
   )) as any[];
 
   if (!jobs[0]) return workerErrorResponse(requestId, { code: "NOT_FOUND", category: "database", severity: "warning", status: 404, message: "Associated job not found", retryable: false });
@@ -878,7 +894,14 @@ const workerDefaultExport = {
     const path = url.pathname;
 
     if (path === "/dispatch" && request.method === "POST") {
-      return handleDispatch(request, env);
+      return workerErrorResponse(requestId, {
+        code: "ROUTE_RETIRED",
+        category: "system",
+        severity: "warning",
+        status: 410,
+        message: "Legacy /dispatch endpoint is retired. Scheduled worker dispatches via /api/internal/worker.",
+        retryable: false
+      });
     }
 
     if (path.startsWith("/track/open/") && request.method === "GET") {
@@ -943,7 +966,10 @@ const workerDefaultExport = {
 export const __test__ = {
   createSignedToken,
   verifySignedToken,
-  isSafeRedirectUrl
+  isSafeRedirectUrl,
+  isValidUuid,
+  verifyBearerSecret,
+  verifyResendWebhook
 };
 
 export default workerDefaultExport;

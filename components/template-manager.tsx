@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 
 type Template = {
   id: string;
@@ -11,12 +12,14 @@ type Template = {
 };
 
 export function TemplateManager() {
+  const router = useRouter();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [name, setName] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isLite, setIsLite] = useState(false);
 
   async function loadTemplates() {
@@ -39,34 +42,55 @@ export function TemplateManager() {
 
   async function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
 
-    const response = await fetch("/api/templates", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, subject, message })
-    });
+    try {
+      const response = await fetch("/api/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, subject, message })
+      });
 
-    const payload = await response.json();
-    setLoading(false);
+      const payload = await response.json().catch(() => null);
 
-    if (!response.ok) {
-      setError(payload.error || "Failed to save template");
-      return;
+      if (!response.ok) {
+        setError(payload?.error || "Failed to save template");
+        return;
+      }
+
+      setName("");
+      setSubject("");
+      setMessage("");
+      await loadTemplates();
+    } catch {
+      setError("Network error — failed to save template.");
+    } finally {
+      setLoading(false);
     }
-
-    setName("");
-    setSubject("");
-    setMessage("");
-    await loadTemplates();
   }
 
   async function onDelete(id: string) {
-    await fetch(`/api/templates?id=${id}`, {
-      method: "DELETE"
-    });
-    await loadTemplates();
+    if (deletingId) return;
+    setDeletingId(id);
+    setError(null);
+
+    try {
+      const response = await fetch(`/api/templates?id=${encodeURIComponent(id)}`, {
+        method: "DELETE"
+      });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        setError(payload?.error || "Failed to delete template");
+        return;
+      }
+      await loadTemplates();
+    } catch {
+      setError("Network error — failed to delete template.");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   if (isLite) {
@@ -110,7 +134,7 @@ export function TemplateManager() {
             <button
               type="button"
               className="primary-button"
-              onClick={() => (window.location.href = "/payments")}
+              onClick={() => router.push("/payments")}
             >
               Upgrade to Starter ($19/mo) →
             </button>
@@ -299,6 +323,7 @@ export function TemplateManager() {
                     <button
                       type="button"
                       className="ghost-button"
+                      disabled={deletingId === template.id}
                       style={{
                         padding: "3px 8px",
                         fontSize: "0.75rem",
@@ -306,9 +331,9 @@ export function TemplateManager() {
                         borderColor: "transparent",
                         height: "auto"
                       }}
-                      onClick={() => onDelete(template.id)}
+                      onClick={() => void onDelete(template.id)}
                     >
-                      Delete
+                      {deletingId === template.id ? "Deleting..." : "Delete"}
                     </button>
                   )}
                 </div>

@@ -38,6 +38,40 @@ function normalizeEmail(email: string) {
   return email.trim().toLowerCase();
 }
 
+export async function getSuppressedEmailsSet(userId: string, emails: string[]): Promise<Set<string>> {
+  const normalized = Array.from(new Set(emails.map((email) => normalizeEmail(email)).filter(Boolean)));
+  const suppressed = new Set<string>();
+  if (normalized.length === 0) {
+    return suppressed;
+  }
+
+  if (process.env.NODE_ENV !== "production" && !isDatabaseConfigured()) {
+    return suppressed;
+  }
+
+  try {
+    const CHUNK_SIZE = 1000;
+    for (let i = 0; i < normalized.length; i += CHUNK_SIZE) {
+      const chunk = normalized.slice(i, i + CHUNK_SIZE);
+      const result = await pool.query<{ email: string }>(
+        'SELECT lower(email) AS email FROM "SuppressionEntry" WHERE "userId" = $1 AND lower(email) = ANY($2::text[])',
+        [userId, chunk]
+      );
+      for (const row of result.rows) {
+        if (row.email) {
+          suppressed.add(row.email.toLowerCase());
+        }
+      }
+    }
+    return suppressed;
+  } catch (error) {
+    if (isDatabaseUnavailable(error)) {
+      return suppressed;
+    }
+    throw error;
+  }
+}
+
 export async function isEmailSuppressed(userId: string, email: string): Promise<boolean> {
   if (process.env.NODE_ENV !== "production" && !isDatabaseConfigured()) {
     return false;

@@ -45,25 +45,45 @@ const POSTHandler = async function POST(request: Request) {
     );
   }
 
-  const messageId = await sendCampaignEmail({
-    provider: isGmail ? "gmail" : "smtp",
-    smtp: {
-      userId: "dispatch",
-      host: payload.smtp.host,
-      port: payload.smtp.port,
-      secure: payload.smtp.secure,
-      username: payload.smtp.username,
-      encryptedPassword: payload.smtp.encryptedPassword,
-      fromEmail: payload.smtp.fromEmail
-    },
-    to: payload.to,
-    subject: payload.subject,
-    text: payload.body,
-    unsubscribeUrl: payload.unsubscribeUrl,
-    jobId: payload.jobId
-  });
+  try {
+    const messageId = await sendCampaignEmail({
+      provider: isGmail ? "gmail" : "smtp",
+      smtp: {
+        userId: "dispatch",
+        host: payload.smtp.host,
+        port: payload.smtp.port,
+        secure: payload.smtp.secure,
+        username: payload.smtp.username,
+        encryptedPassword: payload.smtp.encryptedPassword,
+        fromEmail: payload.smtp.fromEmail
+      },
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.body,
+      unsubscribeUrl: payload.unsubscribeUrl,
+      jobId: payload.jobId
+    });
 
-  return NextResponse.json({ success: true, messageId }, { headers: buildSecurityHeaders(request) });
+    return NextResponse.json({ success: true, messageId }, { headers: buildSecurityHeaders(request) });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : "";
+    const isPermanentAuthError =
+      msg.includes("535") ||
+      msg.includes("eauth") ||
+      msg.includes("invalid login") ||
+      msg.includes("authentication failed") ||
+      msg.includes("username and password not accepted") ||
+      msg.includes("gmail_reconnect_required");
+
+    if (isPermanentAuthError) {
+      return NextResponse.json(
+        { error: "smtp_auth_failed", permanent: true, reason: "SMTP authentication failed. Please verify mailbox credentials." },
+        { status: 422, headers: buildSecurityHeaders(request) }
+      );
+    }
+
+    throw error;
+  }
 };
 
 export const POST = withApiErrorHandling(POSTHandler);

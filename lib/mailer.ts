@@ -4,6 +4,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { randomUUID } from "crypto";
 import { decryptValue } from "@/lib/crypto";
 import { getSiteDomain } from "@/lib/site";
+import { isDevTestSimulationHost, validateAndResolveSmtpTarget, type ResolvedSmtpTarget } from "@/lib/smtp-security";
 
 export type EmailProvider = "gmail" | "resend" | "smtp";
 
@@ -48,7 +49,11 @@ function resolveSecureFlag(port: number, secure: boolean) {
   return secure;
 }
 
-function getOrCreateSmtpTransport(config: SmtpTransportInput, usePool = true) {
+function getOrCreateSmtpTransport(
+  config: SmtpTransportInput,
+  usePool = true,
+  resolvedTarget?: ResolvedSmtpTarget
+) {
   const poolKey = `${config.username}@${config.host}:${config.port}`;
   
   if (usePool && transportPool.has(poolKey)) {
@@ -61,6 +66,12 @@ function getOrCreateSmtpTransport(config: SmtpTransportInput, usePool = true) {
     pass = pass.replace(/\s+/g, "");
   }
 
+  const pinnedLookup = resolvedTarget
+    ? (_hostname: string, _options: unknown, callback: (err: Error | null, address: string, family: number) => void) => {
+        callback(null, resolvedTarget.resolvedIp, resolvedTarget.family);
+      }
+    : undefined;
+
   const transportOptions: any = isGmail
     ? {
         service: "gmail",
@@ -72,8 +83,9 @@ function getOrCreateSmtpTransport(config: SmtpTransportInput, usePool = true) {
         greetingTimeout: 20000,
         socketTimeout: 25000,
         tls: {
-          rejectUnauthorized: false
-        }
+          rejectUnauthorized: true
+        },
+        ...(pinnedLookup ? { lookup: pinnedLookup } : {})
       }
     : {
         pool: usePool,
@@ -90,8 +102,10 @@ function getOrCreateSmtpTransport(config: SmtpTransportInput, usePool = true) {
         greetingTimeout: 15000,
         socketTimeout: 20000,
         tls: {
-          rejectUnauthorized: false
-        }
+          rejectUnauthorized: true,
+          servername: config.host
+        },
+        ...(pinnedLookup ? { lookup: pinnedLookup } : {})
       };
 
   const transporter = nodemailer.createTransport(transportOptions as any);
@@ -104,12 +118,11 @@ function getOrCreateSmtpTransport(config: SmtpTransportInput, usePool = true) {
 }
 
 export async function verifySmtpConnection(config: SmtpTransportInput) {
+  const resolvedTarget = await validateAndResolveSmtpTarget(config.host, config.port);
+
   if (
     process.env.NODE_ENV !== "production" &&
-    (config.host === "localhost" ||
-      config.host.endsWith(".test") ||
-      config.host.endsWith(".example") ||
-      config.host.endsWith(".local") ||
+    (isDevTestSimulationHost(config.host) ||
       config.host.includes("demo") ||
       config.username.includes("dev") ||
       config.username.includes("demo"))
@@ -117,8 +130,8 @@ export async function verifySmtpConnection(config: SmtpTransportInput) {
     return;
   }
 
-  // Use a fresh, non-pooled connection for verification to test cleanly
-  const transporter = getOrCreateSmtpTransport(config, false);
+  // Use a fresh, non-pooled connection pinned to the validated IP to prevent DNS rebinding
+  const transporter = getOrCreateSmtpTransport(config, false, resolvedTarget);
   try {
     await transporter.verify();
   } finally {
@@ -127,13 +140,14 @@ export async function verifySmtpConnection(config: SmtpTransportInput) {
 }
 
 export async function sendMailWithSmtp({ smtp, to, subject, text, unsubscribeUrl, jobId }: SendInput) {
+  const resolvedTarget = await validateAndResolveSmtpTarget(smtp.host, smtp.port);
   const transporter = getOrCreateSmtpTransport({
     host: smtp.host,
     port: smtp.port,
     secure: smtp.secure,
     username: smtp.username,
     password: decryptValue(smtp.encryptedPassword)
-  }, false);
+  }, false, resolvedTarget);
 
   const headers: Record<string, string> = {};
   if (unsubscribeUrl) {

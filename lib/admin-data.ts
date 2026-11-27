@@ -185,7 +185,6 @@ export async function getCronSummary() {
   const cronJobs = [
     { name: "billing", eventType: "cron.billing" },
     { name: "webhooks", eventType: "cron.webhooks" },
-    { name: "warmup", eventType: "cron.warmup" },
     { name: "queue_recovery", eventType: "cron.queue_recovery" },
     { name: "worker", eventType: "cron.worker" }
   ];
@@ -196,7 +195,9 @@ export async function getCronSummary() {
       `SELECT "eventType", metadata, "createdAt"
        FROM "SystemEvent"
        WHERE "eventType" = ANY($1::text[])
-       ORDER BY "createdAt" DESC`,
+         AND "createdAt" >= NOW() - INTERVAL '7 days'
+       ORDER BY "createdAt" DESC, id DESC
+       LIMIT 200`,
       [cronJobs.map((job) => job.eventType)]
     )
     .then((r) => r.rows)
