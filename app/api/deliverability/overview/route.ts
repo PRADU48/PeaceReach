@@ -16,11 +16,7 @@ function hasAuthCookie(request: Request) {
     return false;
   }
 
-  return (
-    cookieHeader.includes("pacereach_session_v2=") ||
-    cookieHeader.includes("pacereach_token=") ||
-    cookieHeader.includes("pacereach_session=")
-  );
+  return cookieHeader.includes("pacereach_session_v2=");
 }
 
 const GETHandler = async function GET(request: Request) {

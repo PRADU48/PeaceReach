@@ -1,10 +1,9 @@
 import { withApiErrorHandling } from "@/lib/error-core";
-import { dbClient } from "@/lib/drizzle-client";
 import { z } from "zod";
 // Campaign Management: Launch campaign sending
 import { NextResponse } from "next/server";
 import { requireApiAccess } from "@/lib/api-access";
-import { launchCampaignQueue, processDueQueueForUser } from "@/lib/campaign-queue";
+import { assertActiveCampaignLimit, launchCampaignQueue, processDueQueueForUser } from "@/lib/campaign-queue";
 import {
   applyAssessment,
   assessSendRisk,
@@ -89,25 +88,7 @@ const POSTHandler = async function POST(request: Request) {
     }
 
     const planLimits = getPlanUsageLimits(plan);
-    if (planLimits.activeCampaignLimit !== null) {
-      const activeCampaignsQuery = await dbClient.$queryRaw`
-        SELECT COUNT(*)::int as count
-        FROM "Campaign"
-        WHERE "userId" = ${user.id}
-        AND status IN ('RUNNING', 'SCHEDULED')
-      `;
-      const activeCampaigns = Array.isArray(activeCampaignsQuery) 
-        ? Number(activeCampaignsQuery[0]?.count ?? 0) 
-        : 0;
-      if (activeCampaigns >= planLimits.activeCampaignLimit) {
-        return NextResponse.json(
-          {
-            error: "Lite allows 1 active campaign. Upgrade to Starter for unlimited campaigns."
-          },
-          { status: 400 }
-        );
-      }
-    }
+    await assertActiveCampaignLimit(user.id, planLimits.activeCampaignLimit);
 
     const spikeCheck = detectLaunchSpike({
       recipientCount,
@@ -218,7 +199,7 @@ const POSTHandler = async function POST(request: Request) {
       return NextResponse.json({ error: message, code: "INVALID_TIMEZONE" }, { status: 400 });
     }
     const status =
-      /SMTP inbox|Campaign has no recipients|cannot be relaunched|Plan supports up to/i.test(message) ? 400 : 500;
+      /SMTP inbox|Campaign has no recipients|cannot be relaunched|Plan supports up to|allows 1 active campaign|Connect a Gmail|Reconnect your Gmail|inbox credentials/i.test(message) ? 400 : 500;
     return NextResponse.json({ error: message }, { status });
   }
 }

@@ -567,7 +567,7 @@ function getPool() {
   const sslConfig = isSupabasePooler
     ? {
         ssl: {
-          rejectUnauthorized: false,
+          rejectUnauthorized: process.env.DB_SSL_ALLOW_SELF_SIGNED === "true" ? false : true,
           ...(process.env.DB_SSL_CA_CERT ? { ca: process.env.DB_SSL_CA_CERT } : {})
         }
       }

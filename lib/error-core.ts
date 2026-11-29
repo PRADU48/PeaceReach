@@ -15,10 +15,7 @@ function getCookieFromRequest(request: Request, name: string): string | null {
 
 function getUserIdFromRequest(request: Request): string | null {
   try {
-    const token =
-      getCookieFromRequest(request, "pacereach_session_v2") ||
-      getCookieFromRequest(request, "pacereach_token") ||
-      getCookieFromRequest(request, "pacereach_session");
+    const token = getCookieFromRequest(request, "pacereach_session_v2");
     if (!token) return null;
     const decoded = verifyAuthToken(token);
     return decoded ? decoded.userId : null;

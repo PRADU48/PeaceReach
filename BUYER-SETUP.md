@@ -12,6 +12,7 @@
 git clone <your-private-repo-url>
 cd PeaceReach
 npm ci
+cd cloudflare-worker && npm ci && cd ..
 ```
 
 ---
@@ -173,7 +174,7 @@ npm run build
 
 - [ ] All required `.env` secrets generated (no placeholders).
 - [ ] `APP_URL` set to your custom `https://` domain.
-- [ ] All 49 Supabase migrations applied (`20260706_enable_rls_all_server_tables.sql` included).
+- [ ] All 50 Supabase migrations applied (`20260706_enable_rls_all_server_tables.sql` included).
 - [ ] Google OAuth redirect URI updated to `https://app.yourdomain.com/api/auth/oauth/callback`.
 - [ ] Razorpay live keys & webhook configured.
 - [ ] Cloudflare Worker deployed with matching secrets and active `* * * * *` cron.

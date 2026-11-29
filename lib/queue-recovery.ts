@@ -126,14 +126,15 @@ export async function recoverEmailQueueJobs(options?: {
           AND (
             UPPER(r.status) IN ('FAILED', 'UNSUBSCRIBED', 'REPLIED', 'BOUNCED')
             OR EXISTS (
-              SELECT 1 FROM suppression_list s
-              JOIN campaigns wc ON wc.id = j."campaignId"::uuid
-              WHERE s.workspace_id = wc.workspace_id AND s.email = r.email
+              SELECT 1 FROM "SuppressionEntry" s
+              WHERE s."userId" = j."userId"
+                AND LOWER(TRIM(s.email)) = LOWER(TRIM(r.email))
             )
             OR EXISTS (
-              SELECT 1 FROM unsubscribes u
-              JOIN campaigns wc ON wc.id = j."campaignId"::uuid
-              WHERE u.workspace_id = wc.workspace_id AND u.email = r.email
+              SELECT 1 FROM "UnsubscribeToken" ut
+              WHERE ut."userId" = j."userId"
+                AND LOWER(TRIM(ut.email)) = LOWER(TRIM(r.email))
+                AND ut."usedAt" IS NOT NULL
             )
           )
         FOR UPDATE OF j SKIP LOCKED

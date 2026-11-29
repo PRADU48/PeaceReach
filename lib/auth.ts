@@ -139,9 +139,7 @@ export function clearAuthCookie(response: NextResponse) {
 export const getCurrentUser = cache(async function getCurrentUser(): Promise<CurrentUser | null> {
   const startedAt = Date.now();
   const cookieStore = await cookies();
-  const token =
-    cookieStore.get(AUTH_COOKIE_NAME)?.value ||
-    LEGACY_COOKIE_NAMES.map((name) => cookieStore.get(name)?.value).find(Boolean);
+  const token = cookieStore.get(AUTH_COOKIE_NAME)?.value;
   if (!token) {
     recordPerfEvent({
       kind: "auth",

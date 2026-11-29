@@ -20,6 +20,11 @@
     "test:db": "tsx --test scripts/test-db-pool.ts",
     "test:hardening": "tsx --test scripts/test-hardening.ts",
     "test:buyer-readiness": "tsx --test scripts/test-buyer-readiness-fixes.ts",
+    "test:phase1": "tsx --test scripts/test-phase1-fixes.ts",
+    "test:queue-billing": "tsx --test scripts/test-queue-billing-reliability.ts",
+    "test:security-hardening": "tsx --test scripts/test-security-hardening.ts",
+    "test:worker": "npm --prefix cloudflare-worker run typecheck",
+    "test:all": "npm run test:billing && npm run test:security && npm run test:error-handling && npm run test:db && npm run test:hardening && npm run test:buyer-readiness && npm run test:phase1 && npm run test:queue-billing && npm run test:security-hardening && npm run test:worker",
     "build:verify": "npm run validate && npm run build",
     "audit:deps": "npm audit --omit=dev --audit-level=high"
   },

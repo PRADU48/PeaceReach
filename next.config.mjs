@@ -68,7 +68,6 @@ const nextConfig = {
   generateEtags: true,
   experimental: {
     reactCompiler: true,
-    optimizePackageImports: ['lucide-react', 'radix-ui'],
     esmExternals: true
   },
   typescript: {

@@ -8,6 +8,7 @@ crons = ["* * * * *"]
 
 [vars]
 ENVIRONMENT = "production"
-BATCH_SIZE = "5"
-MAX_RUNTIME_MS = "45000"
+# Aligned with /api/internal/worker (Vercel 10s maxDuration safety: 2 jobs per minute, 9000ms budget)
+BATCH_SIZE = "2"
+MAX_RUNTIME_MS = "9000"
 # APP_URL must be provided per environment (do not default to localhost in production).

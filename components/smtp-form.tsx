@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { FormError, FormSuccess } from "@/components/form-error";
 import { getGmailOAuthErrorMessage } from "@/lib/gmail-oauth";
 
@@ -19,7 +19,7 @@ type StoredSmtpAccount = Omit<SmtpAccount, "password"> & {
   status?: string;
 };
 
-type SmtpProviderType = "resend" | "gmail" | "smtp";
+type SmtpProviderType = "gmail" | "smtp";
 
 const initialState: SmtpAccount = {
   host: "gmail",
@@ -38,9 +38,10 @@ export function SmtpForm() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [testing, setTesting] = useState(false);
+  const [testingId, setTestingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
+  const actionSeqRef = useRef(0);
 
   async function load() {
     try {
@@ -79,16 +80,9 @@ export function SmtpForm() {
 
   function selectProvider(p: SmtpProviderType) {
     setProvider(p);
-    if (p === "resend") {
-      setForm((prev) => ({
-        ...prev,
-        host: "resend",
-        port: 443,
-        secure: true,
-        username: "platform",
-        password: ""
-      }));
-    } else if (p === "gmail") {
+    setTestResult(null);
+    setError(null);
+    if (p === "gmail") {
       setForm((prev) => ({
         ...prev,
         host: "gmail",
@@ -112,12 +106,16 @@ export function SmtpForm() {
   function resetForm() {
     setForm(initialState);
     setProvider("gmail");
+    setTestResult(null);
   }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading || testingId || deletingId) return;
+    actionSeqRef.current += 1;
     setError(null);
     setMessage(null);
+    setTestResult(null);
     setLoading(true);
 
     try {
@@ -147,10 +145,12 @@ export function SmtpForm() {
   }
 
   async function onDelete(id: string) {
-    if (deletingId) return;
+    if (deletingId || testingId || loading) return;
+    actionSeqRef.current += 1;
     setDeletingId(id);
     setError(null);
     setMessage(null);
+    setTestResult(null);
 
     try {
       const response = await fetch(`/api/inboxes?id=${encodeURIComponent(id)}`, {
@@ -173,8 +173,11 @@ export function SmtpForm() {
   }
 
   async function onTestEmail(id: string) {
-    setTesting(true);
+    if (testingId || deletingId || loading) return;
+    const seq = ++actionSeqRef.current;
+    setTestingId(id);
     setTestResult(null);
+    setError(null);
 
     try {
       const response = await fetch("/api/inboxes/test", {
@@ -184,7 +187,7 @@ export function SmtpForm() {
       });
 
       const payload = await response.json();
-      setTesting(false);
+      if (actionSeqRef.current !== seq) return;
 
       if (response.ok && payload.success) {
         setTestResult({
@@ -198,11 +201,13 @@ export function SmtpForm() {
         });
       }
     } catch {
-      setTesting(false);
+      if (actionSeqRef.current !== seq) return;
       setTestResult({
         success: false,
         message: "Network error during test dispatch."
       });
+    } finally {
+      setTestingId((current) => (current === id ? null : current));
     }
   }
 
@@ -543,7 +548,10 @@ export function SmtpForm() {
                                   className="ghost-button"
                                   style={{ padding: "4px 9px", fontSize: "0.78rem" }}
                                   onClick={() => {
-                                    setProvider(account.host === "resend" ? "resend" : "smtp");
+                                    actionSeqRef.current += 1;
+                                    setTestResult(null);
+                                    setError(null);
+                                    setProvider("smtp");
                                     setForm({
                                       id: account.id,
                                       host: account.host,
@@ -564,9 +572,10 @@ export function SmtpForm() {
                                 className="ghost-button"
                                 style={{ padding: "4px 9px", fontSize: "0.78rem" }}
                                 onClick={() => void onTestEmail(account.id!)}
-                                disabled={testing || isReconnect}
+                                disabled={Boolean(testingId) || deletingId === account.id || loading || isReconnect}
+                                aria-busy={testingId === account.id}
                               >
-                                {testing ? "Testing..." : "Test Send"}
+                                {testingId === account.id ? "Testing..." : "Test Send"}
                               </button>
                               <button
                                 type="button"

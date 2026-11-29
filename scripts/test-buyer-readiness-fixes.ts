@@ -44,40 +44,39 @@ function createInMemoryWebhookDb(): {
         return { rows: [{ pg_advisory_xact_lock: "" }], rowCount: 1 };
       }
 
-      if (normalized.startsWith("SELECT id, campaign_id, contact_id, workspace_id FROM email_jobs WHERE provider_message_id")) {
+      if (normalized.startsWith('SELECT id, "campaignId", "recipientId", "userId", "toEmail" FROM "EmailLog" WHERE "providerId"')) {
         if (params[0] === "msg-123") {
           return {
-            rows: [{ id: "job-1", campaign_id: "camp-1", contact_id: "contact-1", workspace_id: "ws-1" }],
+            rows: [{ id: "log-1", campaignId: "camp-1", recipientId: "contact-1", userId: "ws-1", toEmail: "lead@example.com" }],
             rowCount: 1
           };
         }
         return { rows: [], rowCount: 0 };
       }
 
-      if (normalized.startsWith("SELECT id FROM email_events WHERE provider_event_id")) {
-        const found = events.filter((e) => e.provider_event_id === params[0]);
+      if (normalized.startsWith('SELECT id FROM "SystemEvent" WHERE "eventType"')) {
+        const found = events.filter((e) => e.eventType === params[0]);
         return { rows: found.map((e) => ({ id: e.id })), rowCount: found.length };
       }
 
-      if (normalized.startsWith("INSERT INTO email_events")) {
-        const providerEventId = String(params[5]);
-        if (events.some((e) => e.provider_event_id === providerEventId)) {
+      if (normalized.startsWith('INSERT INTO "SystemEvent"')) {
+        const eventType = String(params[0]);
+        if (events.some((e) => e.eventType === eventType)) {
           return { rows: [], rowCount: 0 };
         }
+        const parsedMeta = JSON.parse(String(params[2] ?? "{}"));
         const row = {
           id: `evt-${events.length + 1}`,
-          job_id: params[0],
-          campaign_id: params[1],
-          contact_id: params[2],
-          event_type: params[3],
-          provider_message_id: params[4],
-          provider_event_id: providerEventId
+          eventType,
+          event_type: parsedMeta.mappedEvent,
+          userId: params[1],
+          metadata: params[2]
         };
         events.push(row);
         return { rows: [{ id: row.id }], rowCount: 1 };
       }
 
-      if (normalized.startsWith("UPDATE contacts SET status")) {
+      if (normalized.startsWith('UPDATE "Recipient" SET status')) {
         const statusMatch = normalized.match(/status = '([^']+)'/);
         if (statusMatch) {
           contacts.set(String(params[0]), statusMatch[1]!);
@@ -85,13 +84,13 @@ function createInMemoryWebhookDb(): {
         return { rows: [], rowCount: 1 };
       }
 
-      if (normalized.startsWith("UPDATE email_jobs SET status = 'bounced'")) {
-        const job = jobs.get(String(params[0]));
+      if (normalized.startsWith('UPDATE "EmailLog" SET "deliveryStatus"')) {
+        const job = jobs.get("job-1");
         if (job) job.status = "bounced";
         return { rows: [], rowCount: 1 };
       }
 
-      if (normalized.startsWith("UPDATE email_jobs SET status = 'cancelled'")) {
+      if (normalized.startsWith('UPDATE "EmailJob" SET status = \'CANCELED\'')) {
         const cancelled: any[] = [];
         for (const [id, job] of jobs.entries()) {
           if (job.campaign_id === params[0] && job.contact_id === params[1] && (job.status === "pending" || job.status === "scheduled")) {
@@ -102,12 +101,8 @@ function createInMemoryWebhookDb(): {
         return { rows: cancelled, rowCount: cancelled.length };
       }
 
-      if (normalized.startsWith("INSERT INTO suppression_list")) {
+      if (normalized.startsWith('INSERT INTO "SuppressionEntry"')) {
         suppressions.add(`${params[0]}:${params[1]}`);
-        return { rows: [], rowCount: 1 };
-      }
-
-      if (normalized.startsWith("INSERT INTO unsubscribes")) {
         return { rows: [], rowCount: 1 };
       }
 
@@ -152,7 +147,7 @@ test("email webhook: repeated identical delivery is deduplicated", async () => {
     assert.equal(second.duplicate, true);
   }
   assert.equal(db.events.length, 1);
-  assert.equal(db.contacts.get("contact-1"), "bounced");
+  assert.equal(db.contacts.get("contact-1"), "BOUNCED");
   assert.equal(db.jobs.get("job-2")?.status, "cancelled");
 });
 
@@ -305,4 +300,31 @@ test("static invariants: worker has no Custom SMTP block or unreachable Resend b
   const vercelJson = JSON.parse(fs.readFileSync(path.join(process.cwd(), "vercel.json"), "utf8"));
   const cronPaths = (vercelJson.crons || []).map((c: { path: string }) => c.path);
   assert.equal(cronPaths.includes("/api/cron/warmup"), false);
+});
+
+test("readiness endpoint: unauthenticated /api/health/ready omits internal details", async () => {
+  const { GET: readyGet } = await import("@/app/api/health/ready/route");
+  const req = new Request("http://localhost:3000/api/health/ready", {
+    headers: { "x-forwarded-for": "198.51.100.10" }
+  });
+  const res = await readyGet(req);
+  const json = await res.json();
+  // Regardless of DB availability (200 or 503), internal runtime/snapshot must not leak publicly
+  assert.equal(JSON.stringify(json).includes("lastErrorMessage"), false);
+  assert.equal(JSON.stringify(json).includes("runtime"), false);
+  assert.equal(JSON.stringify(json).includes("poolMax"), false);
+});
+
+test("campaign check: rejects cross-site POST without valid Origin", async () => {
+  const { POST: checkPost } = await import("@/app/api/campaigns/check/route");
+  const req = new Request("http://localhost:3000/api/campaigns/check", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      origin: "https://evil.example"
+    },
+    body: JSON.stringify({ subject: "Hi", message: "Hello", recipientsRaw: "a@example.com" })
+  });
+  const res = await checkPost(req);
+  assert.equal(res.status, 403);
 });

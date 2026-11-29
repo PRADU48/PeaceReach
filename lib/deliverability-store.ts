@@ -65,7 +65,7 @@ export async function getSuppressedEmailsSet(userId: string, emails: string[]): 
     }
     return suppressed;
   } catch (error) {
-    if (isDatabaseUnavailable(error)) {
+    if (process.env.NODE_ENV !== "production" && isDatabaseUnavailable(error)) {
       return suppressed;
     }
     throw error;
@@ -84,7 +84,7 @@ export async function isEmailSuppressed(userId: string, email: string): Promise<
     );
     return (result.rowCount ?? 0) > 0;
   } catch (error) {
-    if (isDatabaseUnavailable(error)) {
+    if (process.env.NODE_ENV !== "production" && isDatabaseUnavailable(error)) {
       return false;
     }
     throw error;

@@ -39,7 +39,7 @@ type ApiAccessOptions = {
   requirePlan?: boolean | undefined;
 };
 
-const AUTH_COOKIE_NAMES = ["pacereach_session_v2", "pacereach_token", "pacereach_session"] as const;
+const AUTH_COOKIE_NAMES = ["pacereach_session_v2"] as const;
 
 function requestHasAuthCookie(request: Request) {
   const cookieHeader = request.headers.get("cookie");

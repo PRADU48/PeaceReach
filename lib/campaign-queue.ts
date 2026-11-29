@@ -5,7 +5,7 @@ import { dbClient } from "@/lib/drizzle-client";
 import { pool } from "@/lib/db";
 import { addDays, randomIntBetween, startOfUtcDay, startOfUtcMonth } from "@/lib/date";
 import { personalizeContent } from "@/lib/personalization";
-import { sendCampaignEmail, type EmailProvider } from "@/lib/mailer";
+import { sendCampaignEmail } from "@/lib/mailer";
 import { listSmtpAccountsByUserId, pickSmtpAccountForJob, type SmtpAccountRecord } from "@/lib/smtp-store";
 import { countSentEmailLogsForUser, createUsageEventForSend, getUserById, launchCampaignForUser, processDueQueueLocal } from "@/lib/local-store";
 import { getPlanById, getPlanUsageLimits, type PlanUsageLimits } from "@/lib/plan-limits";
@@ -29,6 +29,7 @@ import { getTrialSendLimit } from "@/lib/trial";
 import { acquireQueueWorkerLease, heartbeatQueueWorkerLease, releaseQueueWorkerLease } from "@/lib/queue-ops";
 import { logger } from "@/lib/logger";
 import { recordMetric } from "@/lib/telemetry";
+import { filterEligibleSendingAccounts, resolveEmailProvider } from "@/lib/smtp-eligibility";
 
 type EmailJobStatusValue = "PENDING" | "PROCESSING" | "SENT" | "FAILED" | "CANCELED";
 type CampaignStatusValue = "DRAFT" | "SCHEDULED" | "RUNNING" | "COMPLETED" | "FAILED";
@@ -75,26 +76,27 @@ async function pickEligibleSmtpAccountForJob(
     planId?: string | null;
   }
 ) {
-  if (accounts.length === 0) {
+  const { eligibleAccounts } = filterEligibleSendingAccounts(accounts);
+  if (eligibleAccounts.length === 0) {
     return null;
   }
 
   const plan = getPlanById(input.planId);
   if (!plan || !plan.capabilities.inboxRotation) {
-    // Rotation is not supported for Lite. Return the first inbox.
-    return accounts[0] || null;
+    // Rotation is not supported for Lite. Return the first eligible inbox.
+    return eligibleAccounts[0] || null;
   }
 
-  const defaultAccount = pickSmtpAccountForJob(accounts, input.campaignId, input.recipientId);
+  const defaultAccount = pickSmtpAccountForJob(eligibleAccounts, input.campaignId, input.recipientId);
   if (!plan.capabilities.warmup) {
     return defaultAccount;
   }
 
   const usage = await getWarmupUsageToday(
     input.userId,
-    accounts.map((account) => account.fromEmail)
+    eligibleAccounts.map((account) => account.fromEmail)
   );
-  const ranked = [...accounts];
+  const ranked = [...eligibleAccounts];
   const preferredIndex = defaultAccount
     ? ranked.findIndex((account) => account.fromEmail === defaultAccount.fromEmail)
     : -1;
@@ -117,6 +119,22 @@ async function pickEligibleSmtpAccountForJob(
   }
 
   return null;
+}
+
+export async function assertActiveCampaignLimit(userId: string, activeCampaignLimit: number | null) {
+  if (activeCampaignLimit === null) {
+    return;
+  }
+  const activeCampaignsQuery = await dbClient.$queryRaw<any>(
+    `SELECT COUNT(*)::int as count FROM "Campaign" WHERE "userId" = $1 AND status IN ('RUNNING', 'SCHEDULED')`,
+    userId
+  );
+  const activeCampaigns = Array.isArray(activeCampaignsQuery)
+    ? Number(activeCampaignsQuery[0]?.count ?? 0)
+    : 0;
+  if (activeCampaigns >= activeCampaignLimit) {
+    throw new Error("Lite allows 1 active campaign. Upgrade to Starter for unlimited campaigns.");
+  }
 }
 
 export async function launchCampaignQueue(userId: string, campaignId: string) {
@@ -174,43 +192,21 @@ export async function launchCampaignQueue(userId: string, campaignId: string) {
       throw new Error("Active plan required before launching campaigns");
     }
 
-    if (plan.id === "lite") {
-      const activeCampaignsQuery = await dbClient.$queryRaw<any>(
-        `SELECT COUNT(*)::int as count FROM "Campaign" WHERE "userId" = $1 AND status IN ('RUNNING', 'SCHEDULED')`,
-        userId
-      );
-      const activeCampaigns = Array.isArray(activeCampaignsQuery) 
-        ? Number(activeCampaignsQuery[0]?.count ?? 0) 
-        : 0;
-      if (activeCampaigns >= 1) {
-        throw new Error("Lite allows 1 active campaign. Upgrade to Starter for unlimited campaigns.");
-      }
-    }
+    const usageLimits = getPlanUsageLimits(plan);
+    await assertActiveCampaignLimit(userId, usageLimits.activeCampaignLimit);
 
     const smtpAccounts = await listSmtpAccountsByUserId(userId);
-    const gmailAccounts = smtpAccounts.filter(a => a.host === "gmail" || a.host === "gmail-api");
-    if (gmailAccounts.length === 0) {
-      throw new Error("Connect your Gmail account to start sending campaigns.");
+    if (smtpAccounts.length === 0) {
+      throw new Error("Connect a Gmail or custom SMTP inbox to start sending campaigns.");
     }
 
-    const { decryptValue } = await import("@/lib/crypto");
-    const healthyGmailAccounts = gmailAccounts.filter(account => {
-      try {
-        const decrypted = decryptValue(account.encryptedPassword);
-        const payload = JSON.parse(decrypted);
-        if (!payload.refreshToken) return false;
-        if (payload.status === "reconnect_required" || payload.status === "disconnected") return false;
-        return true;
-      } catch {
-        return false;
+    const { eligibleAccounts, hasGmailReconnectRequired } = filterEligibleSendingAccounts(smtpAccounts);
+    if (eligibleAccounts.length === 0) {
+      if (hasGmailReconnectRequired) {
+        throw new Error("Reconnect your Gmail account to start sending campaigns.");
       }
-    });
-
-    if (healthyGmailAccounts.length === 0) {
-      throw new Error("Reconnect your Gmail account to start sending campaigns.");
+      throw new Error("Your connected inbox credentials are invalid or unsupported. Please check your inbox settings.");
     }
-
-    const usageLimits = getPlanUsageLimits(plan);
     const featureConfig = await getCampaignFeatureConfig(campaignId);
 
     if (featureConfig.abTest?.enabled && !plan.capabilities.abTesting) {
@@ -593,6 +589,7 @@ type JobWithRelations = {
     email: string;
     name: string | null;
     company: string | null;
+    status?: string | null;
   };
 };
 
@@ -607,6 +604,18 @@ async function processSingleJob(job: JobWithRelations, smtp: SmtpAccountRecord) 
       }
     });
     return { ok: false as const };
+  }
+
+  const recipientStatus = (job.recipient.status ?? "").trim().toUpperCase();
+  if (["BOUNCED", "UNSUBSCRIBED", "REPLIED", "FAILED"].includes(recipientStatus)) {
+    await dbClient.emailJob.update({
+      where: { id: job.id },
+      data: {
+        status: "CANCELED",
+        error: `Recipient is inactive (${recipientStatus})`
+      }
+    });
+    return { ok: false as const, error: `recipient_${recipientStatus.toLowerCase()}` };
   }
 
   const suppressed = await enforceSuppressionBeforeSend(job.userId, job.recipient.email);
@@ -640,9 +649,7 @@ async function processSingleJob(job: JobWithRelations, smtp: SmtpAccountRecord) 
   try {
     await trackSendingDomain(job.userId, smtp.fromEmail);
 
-    let provider: EmailProvider = "smtp";
-    if (smtp.host === "gmail") provider = "gmail";
-    else if (smtp.host === "resend") provider = "resend";
+    const provider = resolveEmailProvider(smtp.host);
 
     const providerId = await sendCampaignEmail({
       provider,
@@ -798,7 +805,8 @@ async function processDueQueueFromPrimaryDb(maxJobs: number, userId?: string, le
           select: {
             email: true,
             name: true,
-            company: true
+            company: true,
+            status: true
           }
         }
       } as any

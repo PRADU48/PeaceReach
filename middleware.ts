@@ -66,16 +66,29 @@ export async function middleware(request: NextRequest) {
   const requestId = requestHeaders.get(REQUEST_ID_HEADER)!;
 
   try {
-    const protectedPaths = ["/admin", "/api/admin", "/dashboard", "/campaigns", "/inboxes", "/feature-center", "/owner", "/api/owner"];
+    const protectedPaths = [
+      "/admin",
+      "/api/admin",
+      "/dashboard",
+      "/campaigns",
+      "/api/campaigns",
+      "/inboxes",
+      "/api/inboxes",
+      "/templates",
+      "/api/templates",
+      "/history",
+      "/deliverability",
+      "/payments",
+      "/feature-center",
+      "/owner",
+      "/api/owner"
+    ];
     const isProtectedPath = protectedPaths.some(path => request.nextUrl.pathname.startsWith(path));
 
     let isAuthorized = true;
 
     if (isProtectedPath) {
-      const session =
-        request.cookies.get(AUTH_COOKIE_NAME)?.value ||
-        request.cookies.get("pacereach_token")?.value ||
-        request.cookies.get("pacereach_session")?.value;
+      const session = request.cookies.get(AUTH_COOKIE_NAME)?.value;
 
       let isValid = false;
 
@@ -83,12 +96,19 @@ export async function middleware(request: NextRequest) {
         try {
           const secret = new TextEncoder().encode(getJwtSecret());
           const { payload } = await jwtVerify(session, secret);
-          isValid = true;
+          const hasValidSessionVersion =
+            typeof payload.sessionVersion === "number" &&
+            Number.isFinite(payload.sessionVersion) &&
+            payload.sessionVersion >= 1;
+          isValid = hasValidSessionVersion;
 
-          if (request.nextUrl.pathname.startsWith("/admin") ||
-            request.nextUrl.pathname.startsWith("/api/admin") ||
-            request.nextUrl.pathname.startsWith("/owner") ||
-            request.nextUrl.pathname.startsWith("/api/owner")) {
+          if (
+            isValid &&
+            (request.nextUrl.pathname.startsWith("/admin") ||
+              request.nextUrl.pathname.startsWith("/api/admin") ||
+              request.nextUrl.pathname.startsWith("/owner") ||
+              request.nextUrl.pathname.startsWith("/api/owner"))
+          ) {
             if (payload.role !== "ADMIN" && payload.role !== "SUPER_ADMIN") {
               isAuthorized = false;
             }

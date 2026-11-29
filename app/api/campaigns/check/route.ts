@@ -13,6 +13,7 @@ import { listSmtpAccountsByUserId } from "@/lib/smtp-store";
 import { getWarmupUsageToday } from "@/lib/warmup-store";
 import { assessSendRisk, getComplianceFingerprint, getComplianceOverview } from "@/lib/compliance";
 import { getClientIp } from "@/lib/rate-limit";
+import { enforceCsrfProtection } from "@/lib/security";
 
 const abTestSchema = z.object({
   enabled: z.boolean().default(false),
@@ -36,6 +37,11 @@ function mergeWarnings(...warningSets: string[][]) {
 }
 
 const POSTHandler = async function POST(request: Request) {
+  const csrfResponse = enforceCsrfProtection(request);
+  if (csrfResponse) {
+    return csrfResponse;
+  }
+
   const access = await requireApiAccess({
     request,
     requireLegal: true,
