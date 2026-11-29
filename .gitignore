@@ -87,3 +87,9 @@ tsconfig.tsbuildinfo
 
 # Misc
 .node_repl_history
+
+
+# zip files
+*.zip
+*.zip.md5
+*.zip.sha256
