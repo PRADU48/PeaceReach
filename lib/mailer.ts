@@ -5,6 +5,7 @@ import { randomUUID } from "crypto";
 import { decryptValue } from "@/lib/crypto";
 import { getSiteDomain } from "@/lib/site";
 import { isDevTestSimulationHost, validateAndResolveSmtpTarget, type ResolvedSmtpTarget } from "@/lib/smtp-security";
+import { isDemoEmailSendDisabled } from "@/lib/demo-config";
 
 export type EmailProvider = "gmail" | "resend" | "smtp";
 
@@ -329,6 +330,10 @@ async function sendWithResend({ to, subject, text, unsubscribeUrl, jobId: _jobId
 }
 
 export async function sendCampaignEmail({ provider, smtp, to, subject, text, unsubscribeUrl, jobId, replyTo }: SendInput & { provider: EmailProvider, replyTo?: string }) {
+  if (isDemoEmailSendDisabled()) {
+    throw new Error("Email sending is disabled in local demo mode (DEMO_EMAIL_SEND_ENABLED=false).");
+  }
+
   if (provider === "gmail") {
     if (!smtp) throw new Error("Missing Gmail account configuration");
     // Check if smtp password is an OAuth JSON token or plain App Password

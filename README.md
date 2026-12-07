@@ -3,9 +3,9 @@
 > **High-Trust Cold Outreach & Deliverability SaaS Infrastructure.**  
 > Engineered to preserve sender reputation, optimize Google Workspace & custom SMTP inbox placement, and run reliably on serverless + edge infrastructure.
 
-* **Platform Engineering**: PaceReach Core Systems
-* **Repository State**: Verified Production-Ready (November 2026)
-* **License**: Private / Proprietary SaaS Source Code
+* **Maintainers**: Pradhumn Pawar & PeaceReach Contributors
+* **Repository State**: Open Source (MIT) — Production-Ready
+* **License**: [MIT License](LICENSE)
 
 ---
 
@@ -21,7 +21,7 @@
 | **Error Handling Suite** | `npm run test:error-handling` | ✅ **Passed** | Trace IDs, error normalization, database circuit breaker |
 | **DB Pool Suite** | `npm run test:db` | ✅ **Passed** | PostgreSQL pool resilience, retry policy, transactions |
 | **Hardening Suite** | `npm run test:hardening` | ✅ **Passed** | Regression suite for auth, tenant isolation, and input validation |
-| **Buyer Readiness Suite** | `npm run test:buyer-readiness` | ✅ **Passed (9/9)** | Email webhook deduplication, SMTP dispatch, payment error sanitization |
+| **Production Readiness Suite** | `npm run test:buyer-readiness` | ✅ **Passed (9/9)** | Email webhook deduplication, SMTP dispatch, payment error sanitization |
 | **Security Hardening** | `npx tsx --test scripts/test-security-hardening.ts` | ✅ **Passed (8/8)** | SMTP SSRF blocking, TLS verification, tenant isolation, CSRF |
 | **Queue & Billing Reliability** | `npx tsx --test scripts/test-queue-billing-reliability.ts` | ✅ **Passed (6/6)** | Per-user lease, 500-row batching, retired `/dispatch` (`410 Gone`) |
 
@@ -167,8 +167,11 @@ PeaceReach/
 ├── cloudflare-worker/             # Cloudflare Dispatcher Worker (wrangler.toml + src/index.ts)
 ├── scripts/                       # DB checks, secret rotation, security & reliability tests
 ├── supabase/migrations/           # 50 PostgreSQL + RLS migrations
-├── docs/                          # 14 technical handover & architecture documents
-├── BUYER-SETUP.md                 # Step-by-step buyer deployment & handover guide
+├── docs/                          # Technical architecture, API, & operations documentation
+├── SELF-HOSTING.md                # Step-by-step self-hosting & deployment guide
+├── CONTRIBUTING.md                # Open-source contribution guidelines
+├── SECURITY.md                    # Vulnerability reporting & security policy
+├── LICENSE                        # MIT License
 ├── middleware.ts                  # CSP nonces, trace headers, & edge route protection
 └── vercel.json                    # Vercel daily maintenance cron schedules
 ```
@@ -185,7 +188,7 @@ PeaceReach/
 
 ```bash
 # 1. Clone repository
-git clone <your-private-repo-url>
+git clone https://github.com/PRADU48/PeaceReach.git
 cd PeaceReach
 
 # 2. Install root and Cloudflare Worker dependencies
@@ -229,13 +232,16 @@ npm run dev
 
 ---
 
-## 10. Technical Handover Documentation Suite
+## 10. Documentation & Community
 
-PeaceReach includes a complete suite of technical handover documents for independent deployment and maintenance:
+PeaceReach includes a complete suite of technical documentation for self-hosting, operations, and contributing:
 
 | Category | Document | Scope & Functional Purpose |
 | :--- | :--- | :--- |
-| **Setup & Quickstart** | [Buyer Deployment & Setup Guide](BUYER-SETUP.md) | Rapid onboarding, local installation, and production launch checklist |
+| **Setup & Quickstart** | [Self-Hosting & Setup Guide](SELF-HOSTING.md) | Rapid onboarding, local installation, and production launch checklist |
+| **Contributing** | [Contributing Guide](CONTRIBUTING.md) | Branch/PR workflow, local test suite, and coding standards |
+| **Security Policy** | [Security Policy](SECURITY.md) | Vulnerability reporting, hardening controls, and self-hosting checklist |
+| **Code of Conduct** | [Code of Conduct](CODE_OF_CONDUCT.md) | Community standards and enforcement |
 | **System Architecture** | [Architecture Documentation](docs/ARCHITECTURE.md) | Subsystems topology, edge gateway, worker coordination, and data flows |
 | **Database & Schema** | [Database Schema Guide](docs/DATABASE_SCHEMA.md) | Tables, ERD, 50 migrations, triggers, and RLS architecture |
 | **Business Logic** | [Business Logic Specification](docs/BUSINESS_LOGIC.md) | Campaign state machine, pacing, warmup, and reply halt |
@@ -250,6 +256,10 @@ PeaceReach includes a complete suite of technical handover documents for indepen
 | **Pricing & Plans** | [Pricing & Plan Configuration Guide](docs/PRICING_PLAN_GUIDE.md) | Plan catalog matrix, daily cap policies, and promo code engine |
 | **Known Limitations** | [Known Limitations & Assumptions](docs/KNOWN_LIMITATIONS.md) | Google API quotas, serverless connection pooling requirements |
 | **Codebase Map** | [Codebase Map & Subsystems Guide](docs/CODEBASE_MAP.md) | Annotated directory tree and entry points |
-| **Asset Transfer** | [Handover & Asset Transfer Notes](docs/HANDOVER_TRANSFER_NOTES.md) | Legal/commercial boundaries, inclusions vs seller-retained assets |
+| **Project Scope & Licensing** | [Project Scope & Governance Notes](docs/HANDOVER_TRANSFER_NOTES.md) | Open-source inclusions, external service requirements, and boundaries |
 
-*© 2026 PaceReach. All rights reserved.*
+---
+
+## 11. License
+
+Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Pradhumn Pawar and PeaceReach Contributors.

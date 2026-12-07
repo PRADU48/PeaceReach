@@ -2,10 +2,16 @@
   "name": "pacereach",
   "version": "0.1.0",
   "private": true,
-  "author": "PaceReach",
-  "description": "Production-ready cold outreach and email campaign platform",
+  "license": "MIT",
+  "author": "Pradhumn Pawar / PeaceReach Contributors",
+  "description": "Open-source cold outreach and email deliverability platform",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PRADU48/PeaceReach.git"
+  },
   "scripts": {
     "dev": "next dev --turbo",
+    "demo": "tsx scripts/start-demo.ts",
     "build": "NODE_ENV=production next build",
     "start": "next start",
     "lint": "eslint .",

@@ -84,6 +84,9 @@ tsconfig.tsbuildinfo
 *.db
 *.sqlite
 *.sqlite3
+.pacereach-demo-store.json
+.pacereach-demo-state/
+.local-demo-credentials.txt
 
 # Misc
 .node_repl_history

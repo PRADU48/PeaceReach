@@ -44,6 +44,7 @@ function getTransactionalConfig() {
 
 import { randomUUID } from "crypto";
 import { dbClient } from "@/lib/drizzle-client";
+import { isDemoEmailSendDisabled } from "@/lib/demo-config";
 
 /**
  * Enqueue an email into the outbox.  This is the ONLY call sites should make
@@ -56,6 +57,10 @@ export async function sendTransactionalEmail(input: {
   text: string;
   html?: string;
 }) {
+  if (isDemoEmailSendDisabled()) {
+    return `demo_blocked_${randomUUID()}`;
+  }
+
   const id = `txm_${randomUUID()}`;
   await dbClient.$queryRaw`
     INSERT INTO "TransactionalEmailOutbox" (

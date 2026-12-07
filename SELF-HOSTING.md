@@ -1,15 +1,15 @@
-# Buyer Deployment & Operations Setup Guide
+# Self-Hosting & Operations Setup Guide
 
-**Target Reader**: Technical Lead / Systems Engineer / DevOps Engineer (Acquiring Organization)  
-**Platform**: PaceReach SaaS Platform Source Code  
-**Prerequisites**: Node.js 22 LTS (or 18+/20+ LTS), npm 9+, Git, OpenSSL
+**Target Reader**: Self-Hosters, Contributors, Systems Engineers, & DevOps Engineers  
+**Platform**: PeaceReach (PaceReach) Open-Source Platform  
+**Prerequisites**: Node.js 22 LTS (or 20+ LTS), npm 10+, Git, OpenSSL
 
 ---
 
 ## 1. Installation
 
 ```bash
-git clone <your-private-repo-url>
+git clone https://github.com/PRADU48/PeaceReach.git
 cd PeaceReach
 npm ci
 cd cloudflare-worker && npm ci && cd ..
@@ -25,7 +25,7 @@ Copy `.env.example` to `.env`:
 cp .env.example .env
 ```
 
-Generate 32-byte cryptographic hex keys:
+Generate 32-byte cryptographic hex keys (or run `npm run rotate:secrets`):
 
 ```bash
 openssl rand -hex 32 # JWT_SECRET
@@ -91,7 +91,9 @@ The application uses PostgreSQL (Supabase) with Row Level Security (RLS).
 
 ---
 
-## 5. Razorpay Payment Gateway Setup
+## 5. Razorpay Payment Gateway Setup (Optional)
+
+If you want to enable paid plans on your self-hosted instance:
 
 1. In [dashboard.razorpay.com](https://dashboard.razorpay.com), generate your API keys:
    - `RAZORPAY_KEY_ID` and `NEXT_PUBLIC_RAZORPAY_KEY_ID`
@@ -176,7 +178,7 @@ npm run build
 - [ ] `APP_URL` set to your custom `https://` domain.
 - [ ] All 50 Supabase migrations applied (`20260706_enable_rls_all_server_tables.sql` included).
 - [ ] Google OAuth redirect URI updated to `https://app.yourdomain.com/api/auth/oauth/callback`.
-- [ ] Razorpay live keys & webhook configured.
+- [ ] Razorpay live keys & webhook configured (if billing is enabled).
 - [ ] Cloudflare Worker deployed with matching secrets and active `* * * * *` cron.
 - [ ] Vercel `CRON_SECRET` set and `/api/health/ready` returning `200`.
 - [ ] `npm run build` and all `npm run test:*` suites pass with 0 errors.

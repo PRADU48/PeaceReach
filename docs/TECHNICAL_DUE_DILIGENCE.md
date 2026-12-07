@@ -1,11 +1,11 @@
-# PaceReach — Technical Due Diligence Report
+# PaceReach — Technical Audit & Verification Report
 
-> **Audit Scope:** Local static analysis, security review, automated test execution, and production build verification of the **PaceReach** repository.  
-> **Handover Mode:** Source-code-only acquisition. External cloud services were not provisioned or contacted.
+> **Audit Scope:** Local static analysis, security review, automated test execution, and production build verification of the **PeaceReach (PaceReach)** open-source repository.  
+> **Environment Note:** External cloud services (Supabase, Razorpay, Google OAuth, Cloudflare) are not provisioned in local/CI test runs and must be configured per [SELF-HOSTING.md](../SELF-HOSTING.md).
 
 ---
 
-## 1. Completed Pre-Sale Fixes
+## 1. Key Hardening & Reliability Fixes
 
 1. **Custom SMTP Campaign Launch Unblocked (`P0`):**
    - **Root Cause:** `launchCampaignQueue` in `lib/campaign-queue.ts` previously filtered `smtpAccounts` only for `host === "gmail" || host === "gmail-api"`, blocking valid custom SMTP accounts from launching campaigns. Additionally, `processSingleJob` only mapped `smtp.host === "gmail"` (not `"gmail-api"`) to the Gmail provider.
@@ -44,14 +44,14 @@
 | **Error Handling** | `npm run test:error-handling` | **PASSED** | Trace IDs, error normalization, circuit breaker |
 | **DB Pool Suite** | `npm run test:db` | **PASSED** | Pool retry policy and circuit breaker behavior |
 | **Hardening Suite** | `npm run test:hardening` | **PASSED** | Auth, tenant isolation, input validation |
-| **Buyer Readiness** | `npm run test:buyer-readiness` | **PASSED** | Webhook deduplication, SMTP dispatch, error sanitization |
+| **Production Readiness** | `npm run test:buyer-readiness` | **PASSED** | Webhook deduplication, SMTP dispatch, error sanitization |
 | **Queue & Billing** | `npm run test:queue-billing` | **PASSED** | Per-user lease, 500-row batching, SMTP eligibility (Gmail/SMTP/unsupported), worker alignment, SMTP form guards |
 | **Security Hardening** | `npm run test:security-hardening` | **PASSED** | SSRF blocking, TLS verification, tenant IDOR, CSRF |
 | **Worker Typecheck** | `npm run test:worker` | **PASSED** | `cloudflare-worker` `tsc --noEmit` |
 | **Production Build** | `npm run build` | **PASSED** | `NODE_ENV=production next build` (103 App Router + 3 Pages Router routes) |
 
-### Externally Unverified (Requires Buyer-Provisioned Environment)
-| Check / Integration | Status | Reason / Buyer Action |
+### Externally Unverified (Requires Self-Hosted Environment)
+| Check / Integration | Status | Reason / Self-Hoster Action |
 | :--- | :--- | :--- |
 | **`npm run audit:deps`** | **NOT VERIFIED** | Offline sandbox (`ENOTFOUND registry.npmjs.org`). Run `npm audit --omit=dev --audit-level=high` online. |
 | **Supabase Migrations (50 files)** | **NOT VERIFIED** | Requires live PostgreSQL/Supabase instance (`supabase/migrations/*`). |

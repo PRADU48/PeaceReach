@@ -1,7 +1,7 @@
-# PaceReach — Source Code Acquisition Readiness
+# PaceReach — Architecture & Production Readiness Overview
 
-> **Scope:** Source-code-only acquisition technical overview for **PaceReach** (`<repository-root>`).  
-> **Important Disclosure:** This is a source-code-only handover. Live external services (Supabase PostgreSQL, Razorpay live checkout/webhooks, Google Cloud Gmail OAuth, Cloudflare Worker deployment, Cloudflare Turnstile, and SMTP delivery) have **not** been executed in a live production environment and remain **unverified** until provisioned by the buyer.
+> **Scope:** Technical architecture and verification overview for the **PeaceReach (PaceReach)** open-source repository.  
+> **Environment Note:** Live external services (Supabase PostgreSQL, Razorpay checkout/webhooks, Google Cloud Gmail OAuth, Cloudflare Worker deployment, Cloudflare Turnstile, and SMTP delivery) require your own provisioned accounts and credentials when self-hosting.
 
 ---
 
@@ -109,8 +109,8 @@ Locally executed and verified (using mocked providers and local fallbacks):
 
 ## 11. Known Limitations & Unverified Third-Party Integrations
 
-1. **Unverified Live Integrations:** Live PostgreSQL/Supabase migration execution (50 SQL files), live Razorpay checkout/webhooks, live Google OAuth consent/token refresh, live SMTP delivery, Cloudflare Turnstile verification, and Cloudflare Worker live deployment are **NOT VERIFIED** in this offline source-code package.
-2. **Dependency Vulnerability Audit:** `npm run audit:deps` could not reach `registry.npmjs.org` in the offline environment (**NOT VERIFIED**).
-3. **Throughput Bound:** `/api/internal/worker` is intentionally bounded to `BATCH_SIZE = 2` per minute (120 emails/hour) to stay within Vercel Hobby/Free 10-second `maxDuration` limits. Buyers scaling volume should move dispatch to a dedicated worker or Vercel Pro with higher `maxDuration`.
+1. **Unverified Live Integrations:** Live PostgreSQL/Supabase migration execution (50 SQL files), live Razorpay checkout/webhooks, live Google OAuth consent/token refresh, live SMTP delivery, Cloudflare Turnstile verification, and Cloudflare Worker live deployment are **NOT VERIFIED** in offline CI runs without live credentials.
+2. **Dependency Vulnerability Audit:** `npm run audit:deps` requires network access to `registry.npmjs.org`.
+3. **Throughput Bound:** `/api/internal/worker` is intentionally bounded to `BATCH_SIZE = 2` per minute (120 emails/hour) to stay within Vercel Hobby/Free 10-second `maxDuration` limits. Self-hosters scaling volume should move dispatch to a dedicated worker or Vercel Pro with higher `maxDuration`.
 4. **In-Memory Rate Limit Fallback:** `lib/rate-limit.ts` falls back to per-process memory if PostgreSQL is unreachable; multi-instance serverless rate limiting requires reachable PostgreSQL.
 5. **Dual ORM/SQL Setup:** `drizzle-orm` and `drizzle-kit` are present in `package.json`, while runtime queries use `pg.Pool` (`lib/drizzle-client.ts`) and migrations are raw SQL (`supabase/migrations/`).
